@@ -1,11 +1,11 @@
 {
   "name": "hoc-tieng-anh-3d",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "type": "module",
   "private": true,
   "description": "Học Tiếng Anh 3D – Tiếng Anh THCS lớp 6–9 (Global Success) theo 4 mục tiêu, Phòng IPA & Flashcard 3D",
   "scripts": {
-    "build": "node build.mjs 1.1.1",
+    "build": "node build.mjs 1.2.0",
     "kiem-tra": "node tests/kiem-tra-sinh-de.mjs"
   },
   "dependencies": {

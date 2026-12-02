@@ -1,24 +1,26 @@
-// Bộ tổng hợp giọng đọc Tiếng Anh tự nhiên (Anh-Mỹ / Anh-Anh · Giọng Nam & Nữ · Hội thoại & Chấm nói)
+// Bộ tổng hợp giọng đọc Tiếng Anh chuẩn bản ngữ (Audio từ điển người thật + AI Neural + Đọc đoạn văn có lặp & highlight)
 import { store, normEn } from './util.js';
 
-let currentAccent = store.rawGet('accent', 'en-US');
+let currentAccent = store.rawGet('accent', 'en-US'); // 'en-US' | 'en-GB' | 'en-AU'
 let currentGender = store.rawGet('gender', 'female'); // 'female' | 'male' | 'duo'
-let currentRate = Number(store.rawGet('rate', 0.86)) || 0.86;
+let currentRate = Number(store.rawGet('rate', 0.9)) || 0.9;
 let currentVoiceUri = store.rawGet('voice_uri', '');
 
 let duoToggle = false;
 let seqToken = 0;
 let seqTimer = null;
 let activeRec = null;
+let activeAudio = null;
 const voiceListeners = new Set();
+const nativeAudioCache = new Map();
 
-const MALE_RE = /\b(male|david|mark|guy|andrew|brian|christopher|eric|steffan|davis|tony|jason|ryan|thomas|george|daniel|oliver|arthur|alex|fred|aaron|gordon|liam|connor|william|richard|paul|peter|simon|roger|james|benjamin|lucas|matthew)\b/i;
-const FEMALE_RE = /\b(female|zira|aria|jenny|ava|emma|michelle|ana|sonia|libby|maisie|hazel|susan|samantha|karen|victoria|kate|moira|tessa|serena|fiona|veena|allison|catherine|claire|natasha|emily|rachel|grace|chloe|olivia|google us english)\b/i;
-const NATURAL_RE = /(natural|neural|online|google|enhanced|premium|aria|jenny|ava|emma|michelle|sonia|libby|maisie|guy|andrew|brian|christopher|eric|steffan|ryan|thomas|samantha|daniel|karen)/i;
+const MALE_RE = /\b(male|david|mark|guy|andrew|brian|christopher|eric|steffan|davis|tony|jason|ryan|thomas|george|daniel|oliver|arthur|alex|fred|aaron|gordon|liam|connor|william|richard|paul|peter|simon|roger|james|benjamin|lucas|matthew|lee|sean|rishi)\b/i;
+const FEMALE_RE = /\b(female|zira|aria|jenny|ava|emma|michelle|ana|sonia|libby|maisie|hazel|susan|samantha|karen|victoria|kate|moira|tessa|serena|fiona|veena|allison|catherine|claire|natasha|emily|rachel|grace|chloe|olivia|hayley|heera|google us english)\b/i;
+const NATURAL_RE = /(natural|neural|online|google|enhanced|premium|siri|aria|jenny|ava|emma|michelle|sonia|libby|maisie|natasha|catherine|guy|andrew|brian|christopher|eric|steffan|ryan|thomas|william|samantha|daniel|karen)/i;
 
 export const getAccent = () => currentAccent;
 export const setAccent = (lang) => {
-  currentAccent = lang === 'en-GB' ? 'en-GB' : 'en-US';
+  currentAccent = (lang === 'en-GB' || lang === 'en-AU') ? lang : 'en-US';
   store.rawSet('accent', currentAccent);
 };
 
@@ -31,7 +33,7 @@ export const setGender = (g) => {
 export const getRate = () => currentRate;
 export const setRate = (r) => {
   const num = Number(r);
-  currentRate = num >= 0.5 && num <= 1.5 ? num : 0.86;
+  currentRate = num >= 0.5 && num <= 1.5 ? num : 0.9;
   store.rawSet('rate', currentRate);
 };
 
@@ -109,13 +111,17 @@ function scoreVoice(info, targetLang, targetGender) {
   else return -999;
 
   if (targetGender === 'female' || targetGender === 'male') {
-    if (info.gender === targetGender) s += 60;
+    if (info.gender === targetGender) s += 55;
     else if (info.gender === 'unknown') s += 8;
-    else s -= 35;
+    else s -= 28;
   }
-  if (info.isNatural) s += 38;
-  if (/espeak|robot|compact/i.test(info.name)) s -= 45;
+  if (info.isNatural) s += 75;
+  if (/espeak|robot|compact/i.test(info.name)) s -= 90;
   return s;
+}
+
+export function hasNaturalVoice() {
+  return listEnglishVoices().some((v) => v.isNatural);
 }
 
 function pickVoice(targetLang, targetGender, explicitUri) {
@@ -160,8 +166,130 @@ export function stopSpeak() {
     clearTimeout(seqTimer);
     seqTimer = null;
   }
+  if (activeAudio) {
+    try { activeAudio.pause(); activeAudio.src = ''; } catch (e) { /* bỏ qua */ }
+    activeAudio = null;
+  }
   if (!speechSupported()) return;
   try { window.speechSynthesis.cancel(); } catch (e) { /* bỏ qua */ }
+}
+
+// Tra file thu âm .mp3 của người bản ngữ thật (từ Free Dictionary API, có cache)
+export async function fetchNativeWordAudio(word) {
+  const clean = String(word || '').trim().toLowerCase();
+  if (!/^[a-z]{2,32}(?:[-'][a-z]{1,12})?$/.test(clean)) return null;
+  if (nativeAudioCache.has(clean)) return nativeAudioCache.get(clean);
+  if (typeof window === 'undefined' || window.location?.protocol === 'file:') return null;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 2800) : null;
+  try {
+    const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`, { signal: ctrl?.signal });
+    if (!res.ok) {
+      nativeAudioCache.set(clean, null);
+      return null;
+    }
+    const json = await res.json();
+    const map = {};
+    const entries = Array.isArray(json) ? json : [];
+    for (const ent of entries) {
+      for (const ph of ent?.phonetics || []) {
+        const audio = String(ph?.audio || '').trim();
+        if (!audio) continue;
+        if (/-us\.mp3$/i.test(audio) && !map['en-US']) map['en-US'] = audio;
+        else if (/-uk\.mp3$/i.test(audio) && !map['en-GB']) map['en-GB'] = audio;
+        else if (/-au\.mp3$/i.test(audio) && !map['en-AU']) map['en-AU'] = audio;
+        else if (!map.any) map.any = audio;
+      }
+    }
+    const out = (map['en-US'] || map['en-GB'] || map['en-AU'] || map.any) ? map : null;
+    nativeAudioCache.set(clean, out);
+    return out;
+  } catch (e) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function getCachedNativeAudioUrl(word, accent = currentAccent) {
+  const clean = String(word || '').trim().toLowerCase();
+  const map = nativeAudioCache.get(clean);
+  if (!map) return '';
+  return map[accent] || map['en-US'] || map['en-GB'] || map['en-AU'] || map.any || '';
+}
+
+export function playNativeWord(word, opts = {}) {
+  const url = opts.url || getCachedNativeAudioUrl(word, opts.lang || currentAccent);
+  if (!url || typeof Audio === 'undefined') return speak(word, opts);
+  stopSpeak();
+  try {
+    const a = new Audio(url);
+    a.playbackRate = opts.rate || currentRate;
+    activeAudio = a;
+    a.onended = () => { if (activeAudio === a) activeAudio = null; opts.onEnd?.(); };
+    a.onerror = () => { if (activeAudio === a) activeAudio = null; speak(word, opts); };
+    const p = a.play();
+    if (p && typeof p.catch === 'function') p.catch(() => speak(word, opts));
+    return true;
+  } catch (e) {
+    return speak(word, opts);
+  }
+}
+
+export function splitSentences(text) {
+  return String(text || '')
+    .replace(/\r?\n+/g, '\n')
+    .split(/(?<=[.!?;:])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function speakPassage(textOrSentences, opts = {}) {
+  const list = Array.isArray(textOrSentences) ? textOrSentences : splitSentences(textOrSentences);
+  if (!speechSupported() || !list.length) return false;
+  stopSpeak();
+  const token = seqToken;
+  const lang = opts.lang || currentAccent;
+  const rate = opts.rate || currentRate;
+  const loop = Boolean(opts.loop);
+
+  const playAt = (idx) => {
+    if (token !== seqToken) return;
+    if (idx >= list.length) {
+      if (loop) {
+        seqTimer = setTimeout(() => playAt(0), 650);
+      } else {
+        opts.onDone?.();
+      }
+      return;
+    }
+    const clean = cleanSpeechText(list[idx]);
+    if (!clean) {
+      playAt(idx + 1);
+      return;
+    }
+    opts.onSentence?.(idx, list[idx]);
+    speakSingle(clean, {
+      lang,
+      rate,
+      gender: opts.gender,
+      onEnd: () => {
+        if (token !== seqToken) return;
+        seqTimer = setTimeout(() => playAt(idx + 1), opts.pauseMs || 320);
+      },
+      onError: () => {
+        if (token !== seqToken) return;
+        playAt(idx + 1);
+      },
+    });
+  };
+
+  try {
+    playAt(0);
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 function speakSingle(cleanText, opts = {}) {
@@ -239,11 +367,10 @@ export function speakDialogue(turns = [], opts = {}) {
 
 export function speak(text, opts = {}) {
   const raw = String(text || '');
-  if (!speechSupported()) return false;
 
   // Nếu câu có dạng đối đáp "A — B" và chọn chế độ duo (hoặc không chỉ định giới tính), đọc 2 giọng Nam & Nữ
   const wantGender = opts.gender || currentGender;
-  if (wantGender === 'duo' && /\s+[—–]\s+/.test(raw)) {
+  if (speechSupported() && wantGender === 'duo' && /\s+[—–]\s+/.test(raw)) {
     const parts = raw.split(/\s+[—–]\s+/).map((p) => p.replace(/^[^:]{3,42}:\s*(?=["“'])/, '')).filter((p) => cleanSpeechText(p));
     if (parts.length >= 2) {
       return speakDialogue(
@@ -255,6 +382,17 @@ export function speak(text, opts = {}) {
 
   const clean = cleanSpeechText(raw);
   if (!clean) return false;
+
+  // Nếu là từ đơn đã có audio người bản ngữ thật (từ điển) và không ép giọng AI riêng, ưu tiên phát audio thật
+  if (!opts.gender && !opts.ttsOnly && !opts.voiceURI && getCachedNativeAudioUrl(clean, opts.lang || currentAccent)) {
+    return playNativeWord(clean, opts);
+  }
+
+  if (!speechSupported()) return false;
+  const sents = splitSentences(clean);
+  if (sents.length > 1) {
+    return speakPassage(sents, opts);
+  }
   try {
     stopSpeak();
     return speakSingle(clean, opts);

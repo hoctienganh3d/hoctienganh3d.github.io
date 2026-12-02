@@ -12,7 +12,7 @@ if (existsSync('node_modules/esbuild/lib/main.js')) {
   throw new Error('Không tìm thấy esbuild trong node_modules hoặc ../hoc-toan-thcs/node_modules');
 }
 
-const ver = process.argv[2] || '1.0.0';
+const ver = process.argv[2] || '1.2.0';
 const r = await esbuildMod.build({
   entryPoints: ['src/main.js'],
   bundle: true,
