@@ -9,6 +9,7 @@ import {
 } from './speech.js';
 import { getVocabKnown, toggleVocabKnown } from './auth.js';
 import { esc, normEn } from './util.js';
+import { transcribeText } from './phonetics.js';
 
 export const IPA_DATA = {
   vowels: [
@@ -225,6 +226,42 @@ function buildVoiceOptions(enVoices, curUri) {
   ].join('');
 }
 
+function renderLookupHtml(query, recordingTargetId, lastSpeakResult) {
+  const res = transcribeText(query);
+  if (!res) {
+    return '<div class="lookup-box muted">Nhập từ hoặc câu tiếng Anh bất kỳ ở ô trên để hiện phiên âm IPA và nghe giọng Nữ / Nam.</div>';
+  }
+  const srcTag = res.allExact
+    ? '<span class="tag" style="--c:#2bb673">✔ Phiên âm từ điển chuẩn</span>'
+    : res.exactCount > 0
+      ? `<span class="tag" style="--c:#2f6be0">✔ ${res.exactCount}/${res.totalCount} từ chuẩn · Còn lại tự động</span>`
+      : '<span class="tag" style="--c:#ff8c42">✨ Phiên âm tự động (quy tắc phát âm)</span>';
+  const meaning = res.vn ? `<div style="margin:4px 0"><b>Nghĩa SGK:</b> ${esc(res.vn)} ${res.pos ? `<i>(${esc(res.pos)})</i>` : ''}</div>` : '';
+  const wordBreakdown = res.words.length > 1
+    ? `<div class="lookup-words">${res.words.map((w) => `<span class="lookup-chip"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> <button type="button" class="spk-btn" data-say="${esc(w.word)}" title="Nghe từ ${esc(w.word)}">🔊</button></span>`).join('')}</div>`
+    : '';
+  const isRec = recordingTargetId === 'lookup-word';
+  return `<div class="lookup-box">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div>
+        <div style="margin-bottom:6px">${srcTag}</div>
+        <div style="font-size:24px;font-weight:800;color:var(--ink)">${esc(res.text)}</div>
+        <div style="margin:6px 0"><span class="lookup-ipa">${esc(res.ipa)}</span></div>
+        ${meaning}
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <button type="button" class="btn" data-lk-say="${esc(res.text)}" style="margin:0;padding:9px 14px">🔊 Nghe chuẩn</button>
+        <button type="button" class="spk-btn f" data-say="${esc(res.text)}" data-gender="female">👩 Nữ</button>
+        <button type="button" class="spk-btn m" data-say="${esc(res.text)}" data-gender="male">👨 Nam</button>
+        <button type="button" class="spk-btn" data-say="${esc(res.text)}" data-rate="0.68">🐢 Chậm</button>
+        <button type="button" class="mic-btn${isRec ? ' rec' : ''}" id="micLookupWord">${isRec ? '⏹ Dừng thu' : '🎙️ Đọc thử'}</button>
+      </div>
+    </div>
+    ${wordBreakdown}
+    <div data-sres="lookup-word">${lastSpeakResult['lookup-word'] || ''}</div>
+  </div>`;
+}
+
 export function mountIpaStudio(host, initTab = 'ipa') {
   let tab = initTab; // 'ipa' | 'flash' | 'speak' | 'dict' | 'rules'
   let selGrade = 8;
@@ -236,6 +273,7 @@ export function mountIpaStudio(host, initTab = 'ipa') {
   let showVi = true;
   let speakingTurnIdx = -1;
   let activeSound = IPA_DATA.vowels[0];
+  let lookupQuery = 'environment';
   let recordingTargetId = '';
   let lastSpeakResult = {};
 
@@ -336,7 +374,20 @@ export function mountIpaStudio(host, initTab = 'ipa') {
           </div>
         </div>`;
       const isRecIpa = recordingTargetId === 'ipa-word';
+      const lookupExamples = ['environment', 'pronunciation', 'schedule', 'beautiful', 'How are you today?'];
       body = `
+        <div class="card lookup-card">
+          <h3>🔍 Gõ từ hoặc câu Tiếng Anh để xem phiên âm IPA & Nghe đọc</h3>
+          <div class="ans">
+            <input id="ipaLookupInp" value="${esc(lookupQuery)}" placeholder="Gõ từ hoặc câu bất kỳ (vd: environment, pronunciation, schedule, How are you?)..." autocomplete="off" spellcheck="false">
+            <button type="button" class="btn" id="ipaLookupBtn" style="margin:0">🔍 Phiên âm & Nghe</button>
+          </div>
+          <div class="chips" style="margin-top:8px">
+            <span class="muted" style="align-self:center;font-size:13px">Thử nhanh:</span>
+            ${lookupExamples.map((w) => `<button type="button" class="chip lk-ex" data-w="${esc(w)}">${esc(w)}</button>`).join('')}
+          </div>
+          <div id="ipaLookupRes">${renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult)}</div>
+        </div>
         <div class="card banner-cta">
           <div style="flex:1;min-width:240px">
             <div class="tag" style="--c:#4f8cff">Đang chọn âm: <b style="font-size:16px">${activeSound[0]}</b></div>
@@ -569,6 +620,29 @@ export function mountIpaStudio(host, initTab = 'ipa') {
     };
 
     if (tab === 'ipa') {
+      const lookupInp = host.querySelector('#ipaLookupInp');
+      const lookupResBox = host.querySelector('#ipaLookupRes');
+      const bindLookupRes = () => {
+        lookupResBox.querySelector('[data-lk-say]')?.addEventListener('click', (e) => speak(e.currentTarget.dataset.lkSay));
+        lookupResBox.querySelector('#micLookupWord')?.addEventListener('click', () => triggerMicCheck('lookup-word', lookupQuery));
+      };
+      const updateLookupBox = (andSpeak = false) => {
+        lookupQuery = lookupInp.value;
+        lookupResBox.innerHTML = renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult);
+        bindLookupRes();
+        if (andSpeak && lookupQuery.trim()) speak(lookupQuery);
+      };
+      bindLookupRes();
+      lookupInp.addEventListener('input', () => updateLookupBox(false));
+      lookupInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); updateLookupBox(true); } });
+      host.querySelector('#ipaLookupBtn').onclick = () => updateLookupBox(true);
+      host.querySelectorAll('.lk-ex').forEach((b) => {
+        b.onclick = () => {
+          lookupInp.value = b.dataset.w;
+          updateLookupBox(true);
+        };
+      });
+
       const allSounds = [...IPA_DATA.vowels, ...IPA_DATA.diphthongs, ...IPA_DATA.consonants];
       host.querySelectorAll('.ipa-tile').forEach((b) => {
         b.onclick = () => {
