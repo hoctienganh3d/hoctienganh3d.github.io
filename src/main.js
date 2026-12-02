@@ -11,7 +11,8 @@ import { getCloudStatus, onCloudStatus, pingCloud, fetchCloudExams } from './db.
 import { speak, stopSpeak, stopSpeakingCheck, getAccent, setAccent, getGender, setGender, getRate, setRate } from './speech.js';
 import { store, gradeText, esc, fmScore } from './util.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
+const CLOUD_EXAMS_TTL_MS = 12 * 3600 * 1000;
 const app = document.getElementById('app');
 let live = null;
 let examCatalog = REAL_EXAMS.slice();
@@ -879,7 +880,25 @@ onCloudStatus((cs) => {
   }
 });
 
+const mergeExamCatalog = (rows) => {
+  const byIdEx = new Map(REAL_EXAMS.map((e) => [e.id, e]));
+  if (Array.isArray(rows)) rows.forEach((e) => byIdEx.set(e.id, e));
+  examCatalog = [...byIdEx.values()];
+};
+
+const cachedExams = store.rawGet('cloud_exams', null);
+const cachedExamsTs = Number(store.rawGet('cloud_exams_ts', 0) || 0);
+if (Array.isArray(cachedExams) && cachedExams.length) mergeExamCatalog(cachedExams);
+
 window.addEventListener('hashchange', route);
 route();
 pingCloud();
-fetchCloudExams().then((rows) => { if (rows?.length) examCatalog = rows; });
+if (!Array.isArray(cachedExams) || !cachedExams.length || Date.now() - cachedExamsTs > CLOUD_EXAMS_TTL_MS) {
+  fetchCloudExams().then((rows) => {
+    if (Array.isArray(rows) && rows.length) {
+      store.rawSet('cloud_exams', rows);
+      store.rawSet('cloud_exams_ts', Date.now());
+      mergeExamCatalog(rows);
+    }
+  });
+}
