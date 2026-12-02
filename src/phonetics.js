@@ -1,5 +1,11 @@
-// Bộ tra cứu & chuyển đổi từ / câu Tiếng Anh sang phiên âm IPA + dịch nghĩa Tiếng Việt
+// Bộ tra cứu & chuyển đổi từ / câu Tiếng Anh ↔ Tiếng Việt đa nghĩa & phiên âm IPA
 import { ALL } from './content.js';
+import {
+  POS_LABEL_VI, MULTI_SENSE_DICT,
+  stripViAccents, looksLikeVietnamese, fetchOxfordLikeDetails,
+} from './dictionary.js';
+
+export { POS_LABEL_VI, looksLikeVietnamese };
 
 // Từ điển bổ sung: [ipa, pos, tiếng Việt] cho từ thông dụng, bất quy tắc & viết tắt
 const EXTRA_IPA = {
@@ -90,7 +96,7 @@ const EXTRA_IPA = {
   think: ['/θɪŋk/', 'v', 'nghĩ'], believe: ['/bɪˈliːv/', 'v', 'tin tưởng'], understand: ['/ˌʌndəˈstænd/', 'v', 'hiểu'], remember: ['/rɪˈmembə/', 'v', 'nhớ'],
   make: ['/meɪk/', 'v', 'làm / tạo ra'], take: ['/teɪk/', 'v', 'lấy / mang'], give: ['/ɡɪv/', 'v', 'tặng / đưa'],
   get: ['/ɡet/', 'v', 'nhận được / lấy'], go: ['/ɡəʊ/', 'v', 'đi'], come: ['/kʌm/', 'v', 'đến'],
-  see: ['/siː/', 'v', 'nhìn thấy'], look: ['/lʊk/', 'v', 'nhìn'], watch: ['/wɒtʃ/', 'v', 'xem'], find: ['/faɪnd/', 'v', 'tìm thấy'], help: ['/help/', 'v/n', 'giúp đỡ'],
+  see: ['/siː/', 'v', 'nhìn thấy'], look: ['/lʊk/', 'v', 'nhìn'], watch: ['/wɒtʃ/', 'v/n', 'xem / đồng hồ đeo tay'], clock: ['/klɒk/', 'n', 'đồng hồ treo tường / để bàn'], find: ['/faɪnd/', 'v', 'tìm thấy'], help: ['/help/', 'v/n', 'giúp đỡ'],
   work: ['/wɜːk/', 'v/n', 'làm việc / công việc'], play: ['/pleɪ/', 'v', 'chơi'], live: ['/lɪv/', 'v', 'sống'],
   try: ['/traɪ/', 'v', 'cố gắng / thử'], start: ['/stɑːt/', 'v', 'bắt đầu'], finish: ['/ˈfɪnɪʃ/', 'v', 'hoàn thành'],
   meet: ['/miːt/', 'v', 'gặp gỡ'], talk: ['/tɔːk/', 'v', 'nói chuyện'], tell: ['/tel/', 'v', 'kể / bảo'], say: ['/seɪ/', 'v', 'nói'], ask: ['/ɑːsk/', 'v', 'hỏi'],
@@ -130,22 +136,63 @@ const PHRASE_VI = {
 };
 
 let dictCache = null;
+let viIndexCache = null;
 const onlineViCache = new Map();
+const detailedEntryCache = new Map();
 
 function buildDict() {
   if (dictCache) return dictCache;
   const map = new Map();
   Object.entries(EXTRA_IPA).forEach(([w, val]) => {
-    map.set(w, { ipa: val[0], pos: val[1], vn: val[2] });
+    map.set(w, { ipa: val[0], pos: val[1], vn: val[2], source: 'Từ điển nền tảng' });
   });
   for (const u of ALL) {
     for (const [w, ipa, pos, vn] of u.vocab || []) {
       const key = String(w || '').trim().toLowerCase();
-      if (key) map.set(key, { ipa, pos, vn });
+      if (key) map.set(key, { ipa, pos, vn, unit: `Lớp ${u.g} · Unit ${u.n}: ${u.t}`, source: 'SGK Global Success' });
     }
   }
+  Object.entries(MULTI_SENSE_DICT).forEach(([w, entry]) => {
+    if (!entry) return;
+    const prev = map.get(w);
+    const allPos = [...new Set((entry.senses || []).map((s) => s.pos))].join('/');
+    const shortVn = prev?.vn || (entry.senses || []).map((s) => s.vi.split(/[;(,]/)[0].trim()).slice(0, 3).join(' / ');
+    map.set(w, {
+      ipa: prev?.ipa || entry.ipa,
+      pos: allPos || prev?.pos || '',
+      vn: shortVn,
+      unit: prev?.unit || '',
+      rich: entry,
+    });
+  });
   dictCache = map;
   return map;
+}
+
+function buildViIndex() {
+  if (viIndexCache) return viIndexCache;
+  const dict = buildDict();
+  const rows = [];
+  for (const [word, info] of dict.entries()) {
+    const rich = info.rich || MULTI_SENSE_DICT[word];
+    const senses = rich?.senses?.length
+      ? rich.senses
+      : [{ pos: info.pos, ctx: info.unit || 'Nghĩa thông dụng', vi: info.vn, en: '', exVi: '' }];
+    const phraseText = (rich?.phrases || []).map(([p, pv]) => `${p}: ${pv}`).join(' | ');
+    const searchBlob = stripViAccents([info.vn, ...senses.map((s) => `${s.vi} ${s.ctx}`), phraseText].join(' '));
+    rows.push({
+      word,
+      ipa: rich?.ipa || info.ipa,
+      pos: info.pos,
+      vn: info.vn,
+      unit: info.unit || '',
+      senses,
+      phrases: rich?.phrases || [],
+      searchBlob,
+    });
+  }
+  viIndexCache = rows;
+  return rows;
 }
 
 const stripSlashes = (ipa) => String(ipa || '').replace(/^\/|\/$/g, '');
@@ -271,6 +318,94 @@ export function lookupWordIpa(rawWord) {
   return { word: clean, ipa: estimateWordIpa(clean), pos: '', vn: '', exact: false };
 }
 
+export function getWordDetailsSync(rawWord) {
+  const clean = String(rawWord || '').trim().toLowerCase().replace(/^[^a-z']+|[^a-z']+$/g, '');
+  if (!clean) return null;
+  const dict = buildDict();
+  const base = dict.get(clean);
+  if (MULTI_SENSE_DICT[clean]) {
+    return {
+      word: clean,
+      ipa: base?.ipa || MULTI_SENSE_DICT[clean].ipa,
+      unit: base?.unit || '',
+      senses: MULTI_SENSE_DICT[clean].senses,
+      phrases: MULTI_SENSE_DICT[clean].phrases || [],
+      synonyms: [],
+      source: 'Từ điển đa nghĩa Anh–Việt biên soạn',
+    };
+  }
+  if (detailedEntryCache.has(clean)) {
+    const online = detailedEntryCache.get(clean);
+    if (online) {
+      return {
+        word: clean,
+        ipa: base?.ipa || online.ipa || estimateWordIpa(clean),
+        unit: base?.unit || '',
+        senses: online.senses || [],
+        phrases: [],
+        synonyms: online.synonyms || [],
+        source: 'Từ điển chuẩn Oxford/FreeDictionary + Dịch nghĩa Việt',
+      };
+    }
+  }
+  if (base?.vn) {
+    return {
+      word: clean,
+      ipa: base.ipa,
+      unit: base.unit || '',
+      senses: [{ pos: base.pos || 'word', ctx: base.unit || 'Nghĩa SGK / Phổ thông', vi: base.vn, en: '', exVi: '' }],
+      phrases: [],
+      synonyms: [],
+      source: base.unit || 'Từ điển nền tảng',
+    };
+  }
+  return null;
+}
+
+export async function loadDetailedWordEntry(rawWord) {
+  const clean = String(rawWord || '').trim().toLowerCase().replace(/^[^a-z']+|[^a-z']+$/g, '');
+  if (!/^[a-z]{2,32}(?:-[a-z]{1,12})?$/.test(clean)) return null;
+  if (MULTI_SENSE_DICT[clean]) return getWordDetailsSync(clean);
+  if (detailedEntryCache.has(clean)) return getWordDetailsSync(clean);
+  const online = await fetchOxfordLikeDetails(clean, translateOnline);
+  detailedEntryCache.set(clean, online);
+  return getWordDetailsSync(clean);
+}
+
+export function searchViToEn(viQuery, limit = 14) {
+  const raw = String(viQuery || '').trim();
+  const normQ = stripViAccents(raw);
+  if (!normQ) return [];
+  const rows = buildViIndex();
+  const qTokens = normQ.split(/\s+/).filter(Boolean);
+  const scored = [];
+
+  for (const r of rows) {
+    const vnClean = stripViAccents(r.vn);
+    let score = 0;
+    const senseCores = r.senses.map((s) => stripViAccents(String(s.vi || '').replace(/\([^)]*\)/g, ' ')));
+    const mainTerms = senseCores.flatMap((sp) => sp.split(/[/;,]/).map((x) => x.trim()).filter(Boolean));
+    if (vnClean === normQ || mainTerms.includes(normQ)) {
+      score += 150;
+    } else if (mainTerms.some((t) => t.startsWith(normQ + ' ') || t === normQ)) {
+      score += 110;
+    } else if (senseCores.some((sp) => sp.includes(normQ)) || vnClean.includes(normQ)) {
+      score += 80;
+    } else if (r.searchBlob.includes(normQ)) {
+      score += 45;
+    } else if (qTokens.length > 1 && qTokens.every((t) => r.searchBlob.includes(t))) {
+      score += 30;
+    }
+    if (!score) continue;
+    // Ưu tiên từ có nhiều ngữ cảnh / nghĩa đa dạng và từ đơn ngắn gọn
+    if (r.senses.length > 1) score += 8;
+    if (!r.word.includes(' ')) score += 6;
+    scored.push({ ...r, score });
+  }
+
+  return scored.sort((a, b) => b.score - a.score || a.word.length - b.word.length).slice(0, limit);
+}
+
 export function transcribeText(input) {
   const clean = String(input || '').replace(/\s+/g, ' ').trim();
   if (!clean) return null;
@@ -287,8 +422,10 @@ export function transcribeText(input) {
       allExact: true,
       pos: wholeHit.pos,
       vn: wholeHit.vn,
+      unit: wholeHit.unit || '',
+      details: getWordDetailsSync(normPhrase),
       hasExactPhraseVi: Boolean(wholeHit.vn),
-      onlineVi: onlineViCache.get(clean.toLowerCase()) || '',
+      onlineVi: onlineViCache.get(`en|vi|${clean.toLowerCase()}`) || onlineViCache.get(clean.toLowerCase()) || '',
       words: [{ word: clean, ipa: wholeHit.ipa, exact: true, pos: wholeHit.pos, vn: wholeHit.vn }],
     };
   }
@@ -318,17 +455,19 @@ export function transcribeText(input) {
     allExact: exactCount === words.length,
     pos: words.length === 1 ? words[0].pos : '',
     vn,
-    hasExactPhraseVi: Boolean(PHRASE_VI[normPhrase]) || words.length === 1 && Boolean(words[0].vn),
-    onlineVi: onlineViCache.get(clean.toLowerCase()) || '',
+    unit: words.length === 1 ? (dict.get(words[0].word)?.unit || '') : '',
+    details: words.length === 1 ? getWordDetailsSync(words[0].word) : null,
+    hasExactPhraseVi: Boolean(PHRASE_VI[normPhrase]) || (words.length === 1 && Boolean(words[0].vn)),
+    onlineVi: onlineViCache.get(`en|vi|${clean.toLowerCase()}`) || onlineViCache.get(clean.toLowerCase()) || '',
     words,
   };
 }
 
-// Dịch trực tuyến miễn phí cho các từ/câu ngoài từ điển SGK (khi dùng HTTP/HTTPS)
-export async function translateEnToViOnline(input) {
+// Dịch trực tuyến miễn phí 2 chiều Anh ↔ Việt (khi dùng HTTP/HTTPS)
+export async function translateOnline(input, from = 'en', to = 'vi') {
   const clean = String(input || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
-  const key = clean.toLowerCase();
+  const key = `${from}|${to}|${clean.toLowerCase()}`;
   if (onlineViCache.has(key)) return onlineViCache.get(key);
   if (typeof fetch !== 'function' || (typeof location !== 'undefined' && location.protocol === 'file:')) return '';
 
@@ -336,18 +475,32 @@ export async function translateEnToViOnline(input) {
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 3200) : null;
   try {
     const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|vi`,
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${from}|${to}`,
       ctrl ? { signal: ctrl.signal } : undefined,
     );
     if (!res.ok) return '';
     const data = await res.json();
     const tr = String(data?.responseData?.translatedText || '').trim();
-    if (!tr || tr.toLowerCase() === key) return '';
+    if (!tr || tr.toLowerCase() === clean.toLowerCase()) return '';
     onlineViCache.set(key, tr);
+    if (from === 'en' && to === 'vi') onlineViCache.set(clean.toLowerCase(), tr);
     return tr;
   } catch (e) {
     return '';
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+export async function translateEnToViOnline(input) {
+  return translateOnline(input, 'en', 'vi');
+}
+
+export async function translateViToEnOnline(input) {
+  return translateOnline(input, 'vi', 'en');
+}
+
+export function getCachedViToEnTranslation(input) {
+  const clean = String(input || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return clean ? (onlineViCache.get(`vi|en|${clean}`) || '') : '';
 }
