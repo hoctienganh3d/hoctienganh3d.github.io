@@ -11,7 +11,7 @@ import { getCloudStatus, onCloudStatus, pingCloud, fetchCloudExams } from './db.
 import { speak, stopSpeak, stopSpeakingCheck, getAccent, setAccent, getGender, setGender, getRate, setRate } from './speech.js';
 import { store, gradeText, esc, fmScore } from './util.js';
 
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const CLOUD_EXAMS_TTL_MS = 12 * 3600 * 1000;
 const app = document.getElementById('app');
 let live = null;
@@ -34,11 +34,12 @@ function voiceQuickBarHtml() {
     <span>·</span>
     <button type="button" class="chip qv-btn${a === 'en-US' ? ' on' : ''}" data-va="en-US">🇺🇸 Mỹ</button>
     <button type="button" class="chip qv-btn${a === 'en-GB' ? ' on' : ''}" data-va="en-GB">🇬🇧 Anh</button>
+    <button type="button" class="chip qv-btn${a === 'en-AU' ? ' on' : ''}" data-va="en-AU">🇦🇺 Úc</button>
     <span>·</span>
     <button type="button" class="chip qv-btn${r <= 0.76 ? ' on' : ''}" data-vr="0.72">🐢 Chậm</button>
-    <button type="button" class="chip qv-btn${r > 0.76 && r < 0.94 ? ' on' : ''}" data-vr="0.86">👌 Dễ nghe</button>
-    <button type="button" class="chip qv-btn${r >= 0.94 ? ' on' : ''}" data-vr="1">⚡ Tự nhiên</button>
-    <a class="chip" href="#nghe-noi" style="margin-left:auto">🗣️ Luyện Nghe – Nói ›</a>
+    <button type="button" class="chip qv-btn${r > 0.76 && r < 0.96 ? ' on' : ''}" data-vr="0.9">👌 Dễ nghe</button>
+    <button type="button" class="chip qv-btn${r >= 0.96 ? ' on' : ''}" data-vr="1">⚡ Tự nhiên</button>
+    <a class="chip" href="#doc-chuan" style="margin-left:auto">📖 Đọc đoạn văn chuẩn ›</a>
   </div>`;
 }
 
@@ -144,7 +145,7 @@ function pageHome() {
           <div style="font-size:18px;font-weight:700;margin:6px 0">${esc(sampleWord[3])}</div>
           <div class="muted" style="font-style:italic">"${esc(sampleWord[4])}" ${spk(sampleWord[4], 'Nghe câu')}</div>
         </div>
-        <div class="center"><a class="chip on" href="#nghe-noi">🗣️ Luyện Nghe – Nói (Nam & Nữ)</a> <a class="chip" href="#ipa">🔤 44 âm IPA</a> <a class="chip" href="#dictation">🎧 Nghe & Chép</a></div>
+        <div class="center"><a class="chip on" href="#doc-chuan">📖 Đọc đoạn văn chuẩn</a> <a class="chip" href="#nghe-noi">🗣️ Nghe – Nói (Nam & Nữ)</a> <a class="chip" href="#ipa">🔤 44 âm IPA</a> <a class="chip" href="#dictation">🎧 Nghe & Chép</a></div>
       </div>
     </section>
     <h2>Chọn mục tiêu học tập</h2>
@@ -853,6 +854,7 @@ function route() {
   else if (h === 'hsg') res = pageHSG(false);
   else if (h === 'hsg-arena') res = pageHSG(true);
   else if (h === 'ipa') res = pageIpa('ipa');
+  else if (h === 'doc-chuan') res = pageIpa('reader');
   else if (h === 'flashcard') res = pageIpa('flash');
   else if (h === 'nghe-noi') res = pageIpa('speak');
   else if (h === 'dictation') res = pageIpa('dict');

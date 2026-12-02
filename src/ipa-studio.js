@@ -1,10 +1,11 @@
 // Phòng Phát âm 44 âm IPA · Flashcard 3D · Hội thoại Nam/Nữ & Luyện Nghe Nói · Nghe chép chính tả
 import { GRADES, ALL } from './content.js';
 import {
-  speak, speakDialogue, stopSpeak,
+  speak, speakDialogue, speakPassage, stopSpeak,
   getAccent, setAccent, getGender, setGender,
   getRate, setRate, getVoiceUri, setVoiceUri,
-  listEnglishVoices, onVoicesChanged,
+  listEnglishVoices, onVoicesChanged, hasNaturalVoice,
+  fetchNativeWordAudio, getCachedNativeAudioUrl, playNativeWord, splitSentences,
   recognitionSupported, startSpeakingCheck, stopSpeakingCheck,
 } from './speech.js';
 import { getVocabKnown, toggleVocabKnown } from './auth.js';
@@ -205,6 +206,29 @@ export const DIALOGUES = {
   ],
 };
 
+const READING_PASSAGES = [
+  {
+    id: 'l6',
+    label: 'Lớp 6 · Ngôi trường mới',
+    text: 'My new school is in a quiet place not far from the city centre. It has three buildings and a large playground. In the afternoon, students join many interesting clubs like English, music, and basketball. Our teachers are friendly and always help us pronounce every word clearly.',
+  },
+  {
+    id: 'l7',
+    label: 'Lớp 7 · Phở & Ẩm thực',
+    text: 'Pho is one of the most popular traditional dishes in Viet Nam. People enjoy eating a hot bowl of pho for breakfast, lunch, or dinner. The broth tastes rich because cooks stew beef or chicken bones slowly with fresh herbs and spices.',
+  },
+  {
+    id: 'l8',
+    label: 'Lớp 8 · Lối sống cân bằng',
+    text: 'Teenagers today often face pressure from schoolwork and exams. However, good time management can help students stay calm and healthy. Playing sports outdoors and sleeping at least eight hours every night keep both the body and mind active.',
+  },
+  {
+    id: 'l9',
+    label: 'Lớp 9 · Học Tiếng Anh chuẩn',
+    text: 'Listening to natural native voices every day is a great way to improve pronunciation. When you read an English paragraph aloud, pay attention to word stress, sentence rhythm, and clear endings. Repeat difficult sentences slowly until your voice sounds confident and smooth.',
+  },
+];
+
 function renderMatchFeedback(res) {
   const cls = res.scorePct >= 80 ? 'ok' : res.scorePct >= 50 ? 'warn' : 'no';
   const badge = res.scorePct >= 80 ? '🎉 Phát âm rất rõ!' : res.scorePct >= 50 ? '👍 Khá tốt, thử lại cho tròn chữ hơn!' : '💪 Hãy nghe chậm lại rồi đọc rõ từng từ nhé!';
@@ -251,20 +275,22 @@ function renderLookupHtml(query, recordingTargetId, lastSpeakResult) {
   const wordBreakdown = res.words.length > 1
     ? `<div class="lookup-words">${res.words.map((w) => `<span class="lookup-chip"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span>${w.vn ? `<small class="muted">(${esc(w.vn.split('/')[0].trim())})</small>` : ''} <button type="button" class="spk-btn" data-say="${esc(w.word)}" title="Nghe từ ${esc(w.word)}">🔊</button></span>`).join('')}</div>`
     : '';
+  const nativeUrl = res.words.length === 1 ? getCachedNativeAudioUrl(res.text) : '';
   const isRec = recordingTargetId === 'lookup-word';
   return `<div class="lookup-box">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div style="flex:1;min-width:240px">
-        <div style="margin-bottom:6px">${srcTag}</div>
+        <div style="margin-bottom:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${srcTag}${nativeUrl ? '<span class="native-badge">🎙️ Có audio người bản ngữ thật</span>' : ''}</div>
         <div style="font-size:24px;font-weight:800;color:var(--ink)">${esc(res.text)}</div>
         <div style="margin:6px 0"><span class="lookup-ipa">${esc(res.ipa)}</span></div>
         ${viHtml}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        ${nativeUrl ? `<button type="button" class="btn alt" id="playNativeWord" data-w="${esc(res.text)}" style="margin:0;padding:9px 14px">🎙️ Bản ngữ thật</button>` : ''}
         <button type="button" class="btn" data-lk-say="${esc(res.text)}" style="margin:0;padding:9px 14px">🔊 Nghe chuẩn</button>
-        <button type="button" class="spk-btn f" data-say="${esc(res.text)}" data-gender="female">👩 Nữ</button>
-        <button type="button" class="spk-btn m" data-say="${esc(res.text)}" data-gender="male">👨 Nam</button>
-        <button type="button" class="spk-btn" data-say="${esc(res.text)}" data-rate="0.68">🐢 Chậm</button>
+        <button type="button" class="spk-btn f" data-say="${esc(res.text)}" data-gender="female">👩 Nữ AI</button>
+        <button type="button" class="spk-btn m" data-say="${esc(res.text)}" data-gender="male">👨 Nam AI</button>
+        <button type="button" class="spk-btn" data-say="${esc(res.text)}" data-rate="0.7">🐢 Chậm</button>
         <button type="button" class="mic-btn${isRec ? ' rec' : ''}" id="micLookupWord">${isRec ? '⏹ Dừng thu' : '🎙️ Đọc thử'}</button>
       </div>
     </div>
@@ -274,7 +300,7 @@ function renderLookupHtml(query, recordingTargetId, lastSpeakResult) {
 }
 
 export function mountIpaStudio(host, initTab = 'ipa') {
-  let tab = initTab; // 'ipa' | 'flash' | 'speak' | 'dict' | 'rules'
+  let tab = initTab; // 'ipa' | 'reader' | 'flash' | 'speak' | 'dict' | 'rules'
   let selGrade = 8;
   let selUnitId = '8-1';
   let cardIdx = 0;
@@ -285,6 +311,11 @@ export function mountIpaStudio(host, initTab = 'ipa') {
   let speakingTurnIdx = -1;
   let activeSound = IPA_DATA.vowels[0];
   let lookupQuery = 'environment';
+  let readerText = READING_PASSAGES[3].text;
+  let readerLoop = false;
+  let readerShowIpa = true;
+  let readerViMap = {};
+  let readingSentIdx = -1;
   let recordingTargetId = '';
   let lastSpeakResult = {};
 
@@ -356,6 +387,7 @@ export function mountIpaStudio(host, initTab = 'ipa') {
 
     const voiceOptionsHtml = buildVoiceOptions(enVoices, voiceUri);
 
+    const naturalReady = hasNaturalVoice();
     const voiceBar = `
       <div class="voice-bar">
         <span>🎭 Giọng mẫu:</span>
@@ -365,12 +397,16 @@ export function mountIpaStudio(host, initTab = 'ipa') {
         <span style="margin-left:6px">· Vùng:</span>
         <button class="chip${accent === 'en-US' ? ' on' : ''}" id="accUS">🇺🇸 Anh-Mỹ</button>
         <button class="chip${accent === 'en-GB' ? ' on' : ''}" id="accGB">🇬🇧 Anh-Anh</button>
+        <button class="chip${accent === 'en-AU' ? ' on' : ''}" id="accAU">🇦🇺 Anh-Úc</button>
         <span style="margin-left:6px">· Tốc độ:</span>
         <button class="chip${rate <= 0.76 ? ' on' : ''}" id="spdSlow">🐢 Chậm (0.72x)</button>
-        <button class="chip${rate > 0.76 && rate < 0.94 ? ' on' : ''}" id="spdNorm">👌 Dễ nghe (0.86x)</button>
-        <button class="chip${rate >= 0.94 ? ' on' : ''}" id="spdFast">⚡ Tự nhiên (1.0x)</button>
+        <button class="chip${rate > 0.76 && rate < 0.96 ? ' on' : ''}" id="spdNorm">👌 Dễ nghe (0.90x)</button>
+        <button class="chip${rate >= 0.96 ? ' on' : ''}" id="spdFast">⚡ Tự nhiên (1.0x)</button>
         <select class="voice-sel" id="voiceSel" title="Chọn giọng hệ thống">${voiceOptionsHtml}</select>
         <button class="chip play" id="testPairVoice" title="Nghe thử mẫu giọng Nữ và Nam nối tiếp">🔊 Nghe thử Nam ↔ Nữ</button>
+        ${naturalReady
+          ? '<span class="tag" style="--c:#2bb673">✔ Có giọng AI tự nhiên</span>'
+          : '<span class="tag" style="--c:#ff8c42" title="Mở trên Microsoft Edge hoặc bấm 🎙️ Bản ngữ thật để nghe giọng chuẩn nhất">💡 Mở bằng Edge có giọng Neural tự nhiên hơn</span>'}
       </div>`;
 
     let body = '';
@@ -434,6 +470,48 @@ export function mountIpaStudio(host, initTab = 'ipa') {
         ${renderGroup('12 Nguyên âm đơn (Monophthongs)', '#4f8cff', IPA_DATA.vowels)}
         ${renderGroup('8 Nguyên âm đôi (Diphthongs)', '#2bb673', IPA_DATA.diphthongs)}
         ${renderGroup('24 Phụ âm (Consonants)', '#9b6cff', IPA_DATA.consonants)}
+      `;
+    } else if (tab === 'reader') {
+      const sents = splitSentences(readerText);
+      const renderReaderSents = () => sents.map((s, si) => {
+        const keyId = `rd-sent-${si}`;
+        const isRec = recordingTargetId === keyId;
+        const trRes = readerShowIpa ? transcribeText(s) : null;
+        const viTxt = readerViMap[s] || (trRes?.hasExactPhraseVi ? trRes.vn : '');
+        return `<div class="reader-sent${readingSentIdx === si ? ' speaking' : ''}" data-rsi="${si}">
+          <div class="reader-sent-top">
+            <div class="reader-en" data-say="${esc(s)}" title="Bấm để nghe câu này">${esc(s)}</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap">
+              <button type="button" class="spk-btn" data-say="${esc(s)}">🔊 Nghe</button>
+              <button type="button" class="spk-btn" data-say="${esc(s)}" data-rate="0.72">🐢 Chậm</button>
+              <button type="button" class="mic-btn${isRec ? ' rec' : ''} rd-mic" data-rsi="${si}">${isRec ? '⏹ Dừng thu' : '🎙️ Đọc thử'}</button>
+            </div>
+          </div>
+          ${readerShowIpa && trRes ? `<div class="reader-ipa">${esc(trRes.ipa)}</div>` : ''}
+          ${viTxt ? `<div class="reader-vi">🇻🇳 ${esc(viTxt)}</div>` : ''}
+          <div data-sres="${keyId}">${lastSpeakResult[keyId] || ''}</div>
+        </div>`;
+      }).join('');
+      body = `
+        <div class="card">
+          <h3>📖 Đọc đoạn văn Tiếng Anh chuẩn bản ngữ (Tách câu · Sáng chữ đang đọc · Lặp học thuộc · IPA & Dịch)</h3>
+          <div class="chips" style="margin-bottom:8px">
+            <span class="muted" style="align-self:center;font-size:13px">Bài đọc mẫu SGK:</span>
+            ${READING_PASSAGES.map((p) => `<button type="button" class="chip rd-pre" data-pid="${p.id}">${esc(p.label)}</button>`).join('')}
+          </div>
+          <textarea class="reader-area" id="readerInp" placeholder="Dán bất kỳ đoạn văn hoặc bài đọc Tiếng Anh nào vào đây để máy đọc rõ từng câu, sáng chữ đang đọc, tra IPA và dịch nghĩa...">${esc(readerText)}</textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+            <button type="button" class="btn" id="rdPlayAll" style="margin:0">▶️ Nghe đọc cả đoạn (${sents.length} câu)</button>
+            <button type="button" class="chip${readerLoop ? ' on' : ''}" id="rdLoop">🔁 Lặp để học thuộc${readerLoop ? ' (Đang bật)' : ''}</button>
+            <button type="button" class="chip" id="rdStop">⏹ Dừng</button>
+            <button type="button" class="chip${readerShowIpa ? ' on' : ''}" id="rdToggleIpa">🔤 ${readerShowIpa ? 'Ẩn phiên âm IPA' : 'Hiện phiên âm IPA'}</button>
+            <button type="button" class="btn alt" id="rdTransAll" style="margin:0;padding:8px 14px">🌐 Dịch nghĩa tiếng Việt cả đoạn</button>
+          </div>
+          <div class="reader-sents" id="readerSents">
+            ${sents.length ? renderReaderSents() : '<p class="muted">Hãy nhập hoặc chọn một đoạn văn tiếng Anh ở trên.</p>'}
+          </div>
+          ${!recognitionSupported() ? '<p class="muted" style="margin:8px 0 0">💡 Mẹo: Để bấm 🎙️ Đọc thử chấm điểm phát âm từng câu, mở trang bằng Chrome hoặc Edge và cho phép quyền Micro.</p>' : ''}
+        </div>
       `;
     } else if (tab === 'flash') {
       const gradeUnits = GRADES.find((g) => g.g === selGrade)?.list || [];
@@ -594,6 +672,7 @@ export function mountIpaStudio(host, initTab = 'ipa') {
     host.innerHTML = `
       <div class="tabs">
         <a href="#ipa" class="${tab === 'ipa' ? 'on' : ''}" data-t="ipa">🔤 44 âm IPA</a>
+        <a href="#doc-chuan" class="${tab === 'reader' ? 'on' : ''}" data-t="reader">📖 Đọc đoạn văn chuẩn</a>
         <a href="#flashcard" class="${tab === 'flash' ? 'on' : ''}" data-t="flash">🃏 Flashcard 3D (${deck.length} từ)</a>
         <a href="#nghe-noi" class="${tab === 'speak' ? 'on' : ''}" data-t="speak">🗣️ Luyện Nghe – Nói (Nam & Nữ)</a>
         <a href="#dictation" class="${tab === 'dict' ? 'on' : ''}" data-t="dict">🎧 Nghe & Chép câu</a>
@@ -610,6 +689,7 @@ export function mountIpaStudio(host, initTab = 'ipa') {
         stopSpeakingCheck();
         recordingTargetId = '';
         speakingTurnIdx = -1;
+        readingSentIdx = -1;
         tab = a.dataset.t;
         render();
       };
@@ -619,8 +699,9 @@ export function mountIpaStudio(host, initTab = 'ipa') {
     host.querySelector('#genDuo').onclick = () => { setGender('duo'); setVoiceUri(''); render(); };
     host.querySelector('#accUS').onclick = () => { setAccent('en-US'); setVoiceUri(''); render(); };
     host.querySelector('#accGB').onclick = () => { setAccent('en-GB'); setVoiceUri(''); render(); };
+    host.querySelector('#accAU').onclick = () => { setAccent('en-AU'); setVoiceUri(''); render(); };
     host.querySelector('#spdSlow').onclick = () => { setRate(0.72); render(); };
-    host.querySelector('#spdNorm').onclick = () => { setRate(0.86); render(); };
+    host.querySelector('#spdNorm').onclick = () => { setRate(0.9); render(); };
     host.querySelector('#spdFast').onclick = () => { setRate(1.0); render(); };
     host.querySelector('#voiceSel').onchange = (e) => { setVoiceUri(e.target.value); speak('Hello, let us practise English pronunciation clearly.'); };
     host.querySelector('#testPairVoice').onclick = () => {
@@ -633,6 +714,16 @@ export function mountIpaStudio(host, initTab = 'ipa') {
     if (tab === 'ipa') {
       const lookupInp = host.querySelector('#ipaLookupInp');
       const lookupResBox = host.querySelector('#ipaLookupRes');
+      let nativeTimer = null;
+      const preloadNative = (qText) => {
+        const cleanQ = String(qText || '').trim();
+        if (!/^[a-zA-Z]{2,32}(?:[-'][a-zA-Z]{1,12})?$/.test(cleanQ)) return;
+        fetchNativeWordAudio(cleanQ).then((map) => {
+          if (!map || !host.isConnected || lookupQuery.trim().toLowerCase() !== cleanQ.toLowerCase()) return;
+          lookupResBox.innerHTML = renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult);
+          bindLookupRes();
+        });
+      };
       const fetchOnlineVi = async (qText) => {
         const cleanQ = String(qText || '').trim();
         if (!cleanQ) return;
@@ -652,6 +743,7 @@ export function mountIpaStudio(host, initTab = 'ipa') {
         }
       };
       const bindLookupRes = () => {
+        lookupResBox.querySelector('#playNativeWord')?.addEventListener('click', (e) => playNativeWord(e.currentTarget.dataset.w));
         lookupResBox.querySelector('[data-lk-say]')?.addEventListener('click', (e) => speak(e.currentTarget.dataset.lkSay));
         lookupResBox.querySelector('#micLookupWord')?.addEventListener('click', () => triggerMicCheck('lookup-word', lookupQuery));
         lookupResBox.querySelector('#btnTransOnline')?.addEventListener('click', (e) => fetchOnlineVi(e.currentTarget.dataset.q));
@@ -660,6 +752,8 @@ export function mountIpaStudio(host, initTab = 'ipa') {
         lookupQuery = lookupInp.value;
         lookupResBox.innerHTML = renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult);
         bindLookupRes();
+        if (nativeTimer) clearTimeout(nativeTimer);
+        nativeTimer = setTimeout(() => preloadNative(lookupQuery), andSpeak ? 10 : 280);
         if (andSpeak && lookupQuery.trim()) {
           speak(lookupQuery);
           const curRes = transcribeText(lookupQuery);
@@ -667,6 +761,7 @@ export function mountIpaStudio(host, initTab = 'ipa') {
         }
       };
       bindLookupRes();
+      preloadNative(lookupQuery);
       lookupInp.addEventListener('input', () => updateLookupBox(false));
       lookupInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); updateLookupBox(true); } });
       host.querySelector('#ipaLookupBtn').onclick = () => updateLookupBox(true);
@@ -701,6 +796,102 @@ export function mountIpaStudio(host, initTab = 'ipa') {
           ], { rate: 0.78 });
         };
       });
+    } else if (tab === 'reader') {
+      const rInp = host.querySelector('#readerInp');
+      let rTimer = null;
+      const syncSents = () => {
+        const sents = splitSentences(readerText);
+        const box = host.querySelector('#readerSents');
+        if (!box) return;
+        box.innerHTML = sents.length ? sents.map((s, si) => {
+          const keyId = `rd-sent-${si}`;
+          const isRec = recordingTargetId === keyId;
+          const trRes = readerShowIpa ? transcribeText(s) : null;
+          const viTxt = readerViMap[s] || (trRes?.hasExactPhraseVi ? trRes.vn : '');
+          return `<div class="reader-sent${readingSentIdx === si ? ' speaking' : ''}" data-rsi="${si}">
+            <div class="reader-sent-top">
+              <div class="reader-en" data-say="${esc(s)}" title="Bấm để nghe câu này">${esc(s)}</div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap">
+                <button type="button" class="spk-btn" data-say="${esc(s)}">🔊 Nghe</button>
+                <button type="button" class="spk-btn" data-say="${esc(s)}" data-rate="0.72">🐢 Chậm</button>
+                <button type="button" class="mic-btn${isRec ? ' rec' : ''} rd-mic" data-rsi="${si}">${isRec ? '⏹ Dừng thu' : '🎙️ Đọc thử'}</button>
+              </div>
+            </div>
+            ${readerShowIpa && trRes ? `<div class="reader-ipa">${esc(trRes.ipa)}</div>` : ''}
+            ${viTxt ? `<div class="reader-vi">🇻🇳 ${esc(viTxt)}</div>` : ''}
+            <div data-sres="${keyId}">${lastSpeakResult[keyId] || ''}</div>
+          </div>`;
+        }).join('') : '<p class="muted">Hãy nhập hoặc chọn một đoạn văn tiếng Anh ở trên.</p>';
+        bindReaderCards();
+      };
+      const bindReaderCards = () => {
+        const sents = splitSentences(readerText);
+        host.querySelectorAll('.reader-en[data-say]').forEach((el) => {
+          el.onclick = () => speak(el.dataset.say);
+        });
+        host.querySelectorAll('.rd-mic').forEach((b) => {
+          b.onclick = () => {
+            const si = +b.dataset.rsi;
+            if (sents[si]) triggerMicCheck(`rd-sent-${si}`, sents[si]);
+          };
+        });
+      };
+      bindReaderCards();
+      rInp.addEventListener('input', () => {
+        readerText = rInp.value;
+        readingSentIdx = -1;
+        if (rTimer) clearTimeout(rTimer);
+        rTimer = setTimeout(syncSents, 180);
+      });
+      host.querySelectorAll('.rd-pre').forEach((b) => {
+        b.onclick = () => {
+          const p = READING_PASSAGES.find((x) => x.id === b.dataset.pid);
+          if (!p) return;
+          stopSpeak();
+          readerText = p.text;
+          readingSentIdx = -1;
+          render();
+        };
+      });
+      host.querySelector('#rdPlayAll').onclick = () => {
+        const sents = splitSentences(readerText);
+        if (!sents.length) return;
+        speakPassage(sents, {
+          loop: readerLoop,
+          onSentence: (idx) => {
+            readingSentIdx = idx;
+            host.querySelectorAll('.reader-sent').forEach((el) => el.classList.toggle('speaking', +el.dataset.rsi === idx));
+          },
+          onDone: () => {
+            readingSentIdx = -1;
+            host.querySelectorAll('.reader-sent').forEach((el) => el.classList.remove('speaking'));
+          },
+        });
+      };
+      host.querySelector('#rdLoop').onclick = () => { readerLoop = !readerLoop; render(); };
+      host.querySelector('#rdStop').onclick = () => {
+        stopSpeak();
+        readingSentIdx = -1;
+        host.querySelectorAll('.reader-sent').forEach((el) => el.classList.remove('speaking'));
+      };
+      host.querySelector('#rdToggleIpa').onclick = () => { readerShowIpa = !readerShowIpa; syncSents(); render(); };
+      host.querySelector('#rdTransAll').onclick = async (e) => {
+        const btn = e.currentTarget;
+        const sents = splitSentences(readerText);
+        if (!sents.length) return;
+        btn.disabled = true;
+        btn.textContent = '⏳ Đang dịch từng câu...';
+        for (const s of sents) {
+          if (!readerViMap[s]) {
+            const tr = await translateEnToViOnline(s);
+            if (tr) readerViMap[s] = tr;
+          }
+        }
+        if (!host.isConnected) return;
+        btn.disabled = false;
+        btn.textContent = '🌐 Dịch nghĩa tiếng Việt cả đoạn';
+        syncSents();
+      };
     } else if (tab === 'flash') {
       host.querySelectorAll('[data-fg]').forEach((b) => {
         b.onclick = () => {
