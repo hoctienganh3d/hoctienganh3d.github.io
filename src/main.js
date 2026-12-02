@@ -8,25 +8,65 @@ import { mountIpaStudio } from './ipa-studio.js';
 import { mountExam } from './exam.js';
 import { currentUser, logoutUser, renderAuthScreen, logStudy, getStudyLogs, isLessonDone, markLessonDone, isRealExamDone, markRealExamDone, getTopicLevel, unlockTopicLevel, getVocabKnown, updateUserGrade, syncCloudSnapshot } from './auth.js';
 import { getCloudStatus, onCloudStatus, pingCloud, fetchCloudExams } from './db.js';
-import { speak, stopSpeak } from './speech.js';
+import { speak, stopSpeak, stopSpeakingCheck, getAccent, setAccent, getGender, setGender, getRate, setRate } from './speech.js';
 import { store, gradeText, esc, fmScore } from './util.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const app = document.getElementById('app');
 let live = null;
 let examCatalog = REAL_EXAMS.slice();
 const free = () => {
   stopSpeak();
+  stopSpeakingCheck();
   if (live) { live.dispose(); live = null; }
 };
 
-// Event delegation toàn cục cho nút phát âm 🔊
+function voiceQuickBarHtml() {
+  const g = getGender();
+  const a = getAccent();
+  const r = getRate();
+  return `<div class="voice-quick">
+    <span>🎙️ Giọng đọc:</span>
+    <button type="button" class="chip qv-btn${g === 'female' ? ' on' : ''}" data-vg="female">👩 Nữ</button>
+    <button type="button" class="chip qv-btn${g === 'male' ? ' on' : ''}" data-vg="male">👨 Nam</button>
+    <button type="button" class="chip qv-btn${g === 'duo' ? ' on' : ''}" data-vg="duo">🎭 Nam & Nữ</button>
+    <span>·</span>
+    <button type="button" class="chip qv-btn${a === 'en-US' ? ' on' : ''}" data-va="en-US">🇺🇸 Mỹ</button>
+    <button type="button" class="chip qv-btn${a === 'en-GB' ? ' on' : ''}" data-va="en-GB">🇬🇧 Anh</button>
+    <span>·</span>
+    <button type="button" class="chip qv-btn${r <= 0.76 ? ' on' : ''}" data-vr="0.72">🐢 Chậm</button>
+    <button type="button" class="chip qv-btn${r > 0.76 && r < 0.94 ? ' on' : ''}" data-vr="0.86">👌 Dễ nghe</button>
+    <button type="button" class="chip qv-btn${r >= 0.94 ? ' on' : ''}" data-vr="1">⚡ Tự nhiên</button>
+    <a class="chip" href="#nghe-noi" style="margin-left:auto">🗣️ Luyện Nghe – Nói ›</a>
+  </div>`;
+}
+
+// Event delegation toàn cục cho nút phát âm 🔊 và thanh chọn giọng nhanh
 app.addEventListener('click', (e) => {
   const btn = e.target.closest('.spk-btn[data-say]');
   if (btn) {
     e.preventDefault();
     e.stopPropagation();
-    speak(btn.dataset.say);
+    speak(btn.dataset.say, {
+      gender: btn.dataset.gender || undefined,
+      rate: btn.dataset.rate ? +btn.dataset.rate : undefined,
+    });
+    return;
+  }
+  const qv = e.target.closest('.qv-btn');
+  if (qv) {
+    e.preventDefault();
+    const box = qv.closest('.voice-quick');
+    if (qv.dataset.vg) {
+      setGender(qv.dataset.vg);
+      box?.querySelectorAll('[data-vg]').forEach((b) => b.classList.toggle('on', b.dataset.vg === qv.dataset.vg));
+    } else if (qv.dataset.va) {
+      setAccent(qv.dataset.va);
+      box?.querySelectorAll('[data-va]').forEach((b) => b.classList.toggle('on', b.dataset.va === qv.dataset.va));
+    } else if (qv.dataset.vr) {
+      setRate(+qv.dataset.vr);
+      box?.querySelectorAll('[data-vr]').forEach((b) => b.classList.toggle('on', b.dataset.vr === qv.dataset.vr));
+    }
   }
 });
 
@@ -52,7 +92,7 @@ function header(active) {
     ['#kho-de', 'Kho đề thi', 'kd'],
     ['#thi-10', 'Thi vào 10', 't10'],
     ['#hsg', 'Chuyên & HSG', 'hsg'],
-    ['#ipa', 'IPA & Flashcard 3D', 'ipa'],
+    ['#ipa', 'Nghe Nói & IPA 3D', 'ipa'],
     ['#tien-do', 'Tiến độ & Lịch sử', 'td'],
   ];
   const userBtn = u
@@ -98,12 +138,12 @@ function pageHome() {
       <div class="hero-card">
         <div class="qhead"><span class="tag" style="--c:#2bb673">Từ vựng tiêu biểu Lớp ${sampleUnit.g}</span><a href="#flashcard">Mở Flashcard 3D →</a></div>
         <div style="text-align:center;padding:8px 0">
-          <div style="font-size:30px;font-weight:900;color:var(--pri)">${esc(sampleWord[0])} ${spk(sampleWord[0])}</div>
+          <div style="font-size:30px;font-weight:900;color:var(--pri)">${esc(sampleWord[0])} ${spk(sampleWord[0], 'Nữ', 'female')} ${spk(sampleWord[0], 'Nam', 'male')}</div>
           <div class="ipa" style="display:inline-block;margin:4px 0;font-size:15px">${esc(sampleWord[1])} (${esc(sampleWord[2])})</div>
           <div style="font-size:18px;font-weight:700;margin:6px 0">${esc(sampleWord[3])}</div>
           <div class="muted" style="font-style:italic">"${esc(sampleWord[4])}" ${spk(sampleWord[4], 'Nghe câu')}</div>
         </div>
-        <div class="center"><a class="chip on" href="#ipa">🔤 Bảng 44 âm IPA</a> <a class="chip" href="#dictation">🎧 Nghe & Chép câu</a> <a class="chip" href="#ipa-rules">📌 Mẹo -ed / -s / Trọng âm</a></div>
+        <div class="center"><a class="chip on" href="#nghe-noi">🗣️ Luyện Nghe – Nói (Nam & Nữ)</a> <a class="chip" href="#ipa">🔤 44 âm IPA</a> <a class="chip" href="#dictation">🎧 Nghe & Chép</a></div>
       </div>
     </section>
     <h2>Chọn mục tiêu học tập</h2>
@@ -195,6 +235,7 @@ function pageUnit(id, tab) {
   const lv = getTopicLevel(u.id);
   return `${header('')}<main><div class="crumb"><a href="#home">Trang chủ</a> › <a href="#lop-${u.g}">Lớp ${u.g}</a> › Unit ${u.n}</div>
     <div class="thead" style="--c:${MACH[u.m][1]}"><div><span class="tag" style="--c:${MACH[u.m][1]}">${MACH[u.m][0]}</span>${lv ? `<span class="tag" style="--c:#2bb673">Đã qua Cấp ${lv}/3</span>` : ''}<h1>Unit ${u.n}. ${u.t}</h1><div class="muted">Tiếng Anh ${u.g} · Global Success · Trọng tâm âm: ${u.ipa}</div></div><div class="st big">${starStr(stars(u.id))}</div></div>
+    ${voiceQuickBarHtml()}
     <div class="tabs">${tabs.map(([k, t]) => `<a href="#cd-${id}-${k}" class="${tab === k ? 'on' : ''}">${t}</a>`).join('')}</div>
     <section id="pane"></section>
     <div class="pn">${prev ? `<a href="#cd-${prev.id}">‹ ${prev.g === u.g ? 'Unit ' + prev.n : 'Lớp ' + prev.g}</a>` : '<span></span>'}${next ? `<a href="#cd-${next.id}">${next.g === u.g ? 'Unit ' + next.n : 'Lớp ' + next.g} ›</a>` : ''}</div></main>${footer()}`;
@@ -332,16 +373,16 @@ function paneFC(u, el) {
         <div class="fc-stage">
           <div class="fc-card${flipped ? ' flipped' : ''}" id="uFc">
             <div class="fc-face fc-front">
-              <div class="muted">Từ ${idx + 1}/${u.vocab.length} · Bấm để lật ↻</div>
+              <div class="muted">Thẻ ${idx + 1}/${u.vocab.length} · Bấm để lật ↻</div>
               <div class="fc-word">${esc(w[0])}</div>
               <div class="ipa" style="font-size:18px">${esc(w[1])} <i>(${esc(w[2])})</i></div>
-              <div style="margin-top:12px">${spk(w[0], 'Nghe từ')}</div>
+              <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center">${spk(w[0], 'Nữ', 'female')} ${spk(w[0], 'Nam', 'male')} ${spk(w[0], 'Chậm', { rate: 0.72, icon: '🐢' })}</div>
             </div>
             <div class="fc-face fc-back">
               <div class="muted">${esc(w[0])} ${esc(w[1])}</div>
               <div class="fc-mean">${esc(w[3])}</div>
               <p style="font-style:italic">"${esc(w[4])}"</p>
-              ${spk(w[4], 'Nghe ví dụ')}
+              <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">${spk(w[4], 'Nữ đọc', 'female')} ${spk(w[4], 'Nam đọc', 'male')}</div>
             </div>
           </div>
         </div>
@@ -721,7 +762,7 @@ function pageHSG(arena = false) {
 
 function pageIpa(initTab = 'ipa') {
   return {
-    html: `${header('ipa')}<main><div class="crumb"><a href="#home">Trang chủ</a> › Phòng IPA & Flashcard 3D</div><h1 style="color:#2f6be0">🔤 Phòng 44 âm IPA · Flashcard 3D & Luyện nghe nói</h1><section id="ipaHost"></section></main>${footer()}`,
+    html: `${header('ipa')}<main><div class="crumb"><a href="#home">Trang chủ</a> › Phòng Phát âm, IPA & Luyện Nghe Nói</div><h1 style="color:#2f6be0">🎙️ Phòng Phát âm IPA · Giọng Nam/Nữ & Luyện Nghe Nói</h1><section id="ipaHost"></section></main>${footer()}`,
     mount() { mountIpaStudio(document.getElementById('ipaHost'), initTab); },
   };
 }
@@ -812,6 +853,7 @@ function route() {
   else if (h === 'hsg-arena') res = pageHSG(true);
   else if (h === 'ipa') res = pageIpa('ipa');
   else if (h === 'flashcard') res = pageIpa('flash');
+  else if (h === 'nghe-noi') res = pageIpa('speak');
   else if (h === 'dictation') res = pageIpa('dict');
   else if (h === 'ipa-rules') res = pageIpa('rules');
   else if (h === 'tien-do') res = pageTienDo();
