@@ -1,55 +1,143 @@
-// Bộ tra cứu & chuyển đổi từ / câu Tiếng Anh sang phiên âm IPA chuẩn (từ điển SGK 6–9 + từ thông dụng + G2P)
+// Bộ tra cứu & chuyển đổi từ / câu Tiếng Anh sang phiên âm IPA + dịch nghĩa Tiếng Việt
 import { ALL } from './content.js';
 
-// Từ điển bổ sung các từ thông dụng, bất quy tắc & cụm viết tắt hay gặp
+// Từ điển bổ sung: [ipa, pos, tiếng Việt] cho từ thông dụng, bất quy tắc & viết tắt
 const EXTRA_IPA = {
-  sit: '/sɪt/', moon: '/muːn/', bed: '/bed/', bird: '/bɜːd/', door: '/dɔː/', cat: '/kæt/', cup: '/kʌp/', car: '/kɑː/', hot: '/hɒt/',
-  near: '/nɪə/', tour: '/tʊə/', fish: '/fɪʃ/', zoo: '/zuː/', vision: '/ˈvɪʒn/', sing: '/sɪŋ/', red: '/red/', hair: '/heə/', tea: '/tiː/', jam: '/dʒæm/',
-  a: '/ə/', an: '/ən/', the: '/ðə/', i: '/aɪ/', you: '/juː/', he: '/hiː/', she: '/ʃiː/', it: '/ɪt/', we: '/wiː/', they: '/ðeɪ/',
-  me: '/miː/', him: '/hɪm/', her: '/hɜː/', us: '/ʌs/', them: '/ðem/', my: '/maɪ/', your: '/jɔː/', his: '/hɪz/', our: '/ˈaʊə/', their: '/ðeə/',
-  am: '/æm/', is: '/ɪz/', are: '/ɑː/', was: '/wɒz/', were: '/wɜː/', be: '/biː/', been: '/biːn/', being: '/ˈbiːɪŋ/',
-  do: '/duː/', does: '/dʌz/', did: '/dɪd/', done: '/dʌn/', have: '/hæv/', has: '/hæz/', had: '/hæd/',
-  can: '/kæn/', could: '/kʊd/', will: '/wɪl/', would: '/wʊd/', should: '/ʃʊd/', must: '/mʌst/', may: '/meɪ/', might: '/maɪt/',
-  "i'm": '/aɪm/', "you're": '/jʊə/', "he's": '/hiːz/', "she's": '/ʃiːz/', "it's": '/ɪts/', "we're": '/wɪə/', "they're": '/ðeə/',
-  "don't": '/dəʊnt/', "doesn't": '/ˈdʌznt/', "didn't": '/ˈdɪdnt/', "can't": '/kɑːnt/', "won't": '/wəʊnt/', "isn't": '/ˈɪznt/', "aren't": '/ɑːnt/', "let's": '/lets/',
-  hello: '/həˈləʊ/', hi: '/haɪ/', goodbye: '/ˌɡʊdˈbaɪ/', bye: '/baɪ/', please: '/pliːz/', thank: '/θæŋk/', thanks: '/θæŋks/', sorry: '/ˈsɒri/', excuse: '/ɪkˈskjuːz/', welcome: '/ˈwelkəm/',
-  yes: '/jes/', no: '/nəʊ/', not: '/nɒt/', okay: '/ˌəʊˈkeɪ/', ok: '/ˌəʊˈkeɪ/', what: '/wɒt/', where: '/weə/', when: '/wen/', why: '/waɪ/', who: '/huː/', which: '/wɪtʃ/', whose: '/huːz/', how: '/haʊ/',
-  this: '/ðɪs/', that: '/ðæt/', these: '/ðiːz/', those: '/ðəʊz/', here: '/hɪə/', there: '/ðeə/', now: '/naʊ/', then: '/ðen/',
-  and: '/ænd/', but: '/bʌt/', or: '/ɔː/', so: '/səʊ/', because: '/bɪˈkɒz/', although: '/ɔːlˈðəʊ/', though: '/ðəʊ/', however: '/haʊˈevə/', therefore: '/ˈðeəfɔː/', if: '/ɪf/', unless: '/ənˈles/',
-  in: '/ɪn/', on: '/ɒn/', at: '/æt/', to: '/tuː/', for: '/fɔː/', from: '/frɒm/', with: '/wɪð/', without: '/wɪˈðaʊt/', about: '/əˈbaʊt/', by: '/baɪ/', of: '/ɒv/',
-  good: '/ɡʊd/', nice: '/naɪs/', great: '/ɡreɪt/', fine: '/faɪn/', well: '/wel/', bad: '/bæd/', best: '/best/', better: '/ˈbetə/', worse: '/wɜːs/', worst: '/wɜːst/',
-  morning: '/ˈmɔːnɪŋ/', afternoon: '/ˌɑːftəˈnuːn/', evening: '/ˈiːvnɪŋ/', night: '/naɪt/', day: '/deɪ/', today: '/təˈdeɪ/', tomorrow: '/təˈmɒrəʊ/', yesterday: '/ˈjestədeɪ/',
-  week: '/wiːk/', month: '/mʌnθ/', year: '/jɪə/', time: '/taɪm/', hour: '/ˈaʊə/', minute: '/ˈmɪnɪt/', second: '/ˈsekənd/',
-  always: '/ˈɔːlweɪz/', usually: '/ˈjuːʒuəli/', often: '/ˈɒfn/', sometimes: '/ˈsʌmtaɪmz/', never: '/ˈnevə/', every: '/ˈevri/', very: '/ˈveri/', really: '/ˈrɪəli/',
-  school: '/skuːl/', student: '/ˈstjuːdnt/', teacher: '/ˈtiːtʃə/', class: '/klɑːs/', classroom: '/ˈklɑːsruːm/', homework: '/ˈhəʊmwɜːk/', lesson: '/ˈlesn/',
-  english: '/ˈɪŋɡlɪʃ/', maths: '/mæθs/', science: '/ˈsaɪəns/', history: '/ˈhɪstri/', geography: '/dʒiˈɒɡrəfi/', music: '/ˈmjuːzɪk/', art: '/ɑːt/',
-  pronunciation: '/prəˌnʌnsiˈeɪʃn/', pronounce: '/prəˈnaʊns/', vocabulary: '/vəˈkæbjələri/', grammar: '/ˈɡræmə/', dictionary: '/ˈdɪkʃənri/',
-  listen: '/ˈlɪsn/', speak: '/spiːk/', speaking: '/ˈspiːkɪŋ/', read: '/riːd/', write: '/raɪt/', learn: '/lɜːn/', study: '/ˈstʌdi/', practice: '/ˈpræktɪs/', practise: '/ˈpræktɪs/',
-  word: '/wɜːd/', sentence: '/ˈsentəns/', question: '/ˈkwestʃən/', answer: '/ˈɑːnsə/', example: '/ɪɡˈzɑːmpl/', sound: '/saʊnd/', voice: '/vɔɪs/',
-  friend: '/frend/', family: '/ˈfæməli/', mother: '/ˈmʌðə/', father: '/ˈfɑːðə/', parent: '/ˈpeərənt/', parents: '/ˈpeərənts/', brother: '/ˈbrʌðə/', sister: '/ˈsɪstə/',
-  people: '/ˈpiːpl/', person: '/ˈpɜːsn/', child: '/tʃaɪld/', children: '/ˈtʃɪldrən/', man: '/mæn/', men: '/men/', woman: '/ˈwʊmən/', women: '/ˈwɪmɪn/',
-  male: '/meɪl/', female: '/ˈfiːmeɪl/', boy: '/bɔɪ/', girl: '/ɡɜːl/', name: '/neɪm/', age: '/eɪdʒ/',
-  house: '/haʊs/', home: '/həʊm/', room: '/ruːm/', city: '/ˈsɪti/', country: '/ˈkʌntri/', village: '/ˈvɪlɪdʒ/', street: '/striːt/',
-  world: '/wɜːld/', earth: '/ɜːθ/', water: '/ˈwɔːtə/', food: '/fuːd/', drink: '/drɪŋk/', breakfast: '/ˈbrekfəst/', lunch: '/lʌntʃ/', dinner: '/ˈdɪnə/',
-  book: '/bʊk/', pen: '/pen/', desk: '/desk/', chair: '/tʃeə/', table: '/ˈteɪbl/', computer: '/kəmˈpjuːtə/', phone: '/fəʊn/', internet: '/ˈɪntənet/',
-  love: '/lʌv/', like: '/laɪk/', enjoy: '/ɪnˈdʒɔɪ/', want: '/wɒnt/', need: '/niːd/', know: '/nəʊ/', think: '/θɪŋk/', believe: '/bɪˈliːv/', understand: '/ˌʌndəˈstænd/', remember: '/rɪˈmembə/',
-  make: '/meɪk/', take: '/teɪk/', give: '/ɡɪv/', get: '/ɡet/', go: '/ɡəʊ/', come: '/kʌm/', see: '/siː/', look: '/lʊk/', watch: '/wɒtʃ/', find: '/faɪnd/', help: '/help/',
-  work: '/wɜːk/', play: '/pleɪ/', live: '/lɪv/', try: '/traɪ/', start: '/stɑːt/', finish: '/ˈfɪnɪʃ/', meet: '/miːt/', talk: '/tɔːk/', tell: '/tel/', say: '/seɪ/', ask: '/ɑːsk/',
-  happy: '/ˈhæpi/', sad: '/sæd/', beautiful: '/ˈbjuːtɪfl/', wonderful: '/ˈwʌndəfl/', important: '/ɪmˈpɔːtnt/', different: '/ˈdɪfrənt/', difficult: '/ˈdɪfɪkəlt/',
-  interesting: '/ˈɪntrəstɪŋ/', exciting: '/ɪkˈsaɪtɪŋ/', famous: '/ˈfeɪməs/', favourite: '/ˈfeɪvərɪt/', popular: '/ˈpɒpjələ/', modern: '/ˈmɒdn/', traditional: '/trəˈdɪʃənl/',
-  environment: '/ɪnˈvaɪrənmənt/', environmental: '/ɪnˌvaɪrənˈmentl/', nature: '/ˈneɪtʃə/', health: '/helθ/', healthy: '/ˈhelθi/', future: '/ˈfjuːtʃə/',
-  schedule: '/ˈʃedjuːl/', queue: '/kjuː/', wednesday: '/ˈwenzdeɪ/', february: '/ˈfebruəri/', knight: '/naɪt/', receipt: '/rɪˈsiːt/',
-  enough: '/ɪˈnʌf/', through: '/θruː/', thought: '/θɔːt/', laugh: '/lɑːf/', cough: '/kɒf/', knowledge: '/ˈnɒlɪdʒ/',
-  one: '/wʌn/', two: '/tuː/', three: '/θriː/', four: '/fɔː/', five: '/faɪv/', six: '/sɪks/', seven: '/ˈsevn/', eight: '/eɪt/', nine: '/naɪn/', ten: '/ten/',
-  hundred: '/ˈhʌndrəd/', thousand: '/ˈθaʊznd/', million: '/ˈmɪljən/', vietnam: '/ˌvjetˈnæm/', vietnamese: '/ˌvjetnəˈmiːz/',
+  sit: ['/sɪt/', 'v', 'ngồi'], moon: ['/muːn/', 'n', 'mặt trăng'], bed: ['/bed/', 'n', 'cái giường'],
+  bird: ['/bɜːd/', 'n', 'con chim'], door: ['/dɔː/', 'n', 'cửa ra vào'], cat: ['/kæt/', 'n', 'con mèo'],
+  cup: ['/kʌp/', 'n', 'cái tách/cốc'], car: ['/kɑː/', 'n', 'xe ô tô'], hot: ['/hɒt/', 'adj', 'nóng'],
+  near: ['/nɪə/', 'prep', 'gần'], tour: ['/tʊə/', 'n', 'chuyến du lịch'], fish: ['/fɪʃ/', 'n', 'con cá'],
+  zoo: ['/zuː/', 'n', 'sở thú'], vision: ['/ˈvɪʒn/', 'n', 'tầm nhìn / thị lực'], sing: ['/sɪŋ/', 'v', 'hát'],
+  red: ['/red/', 'adj', 'màu đỏ'], hair: ['/heə/', 'n', 'tóc'], tea: ['/tiː/', 'n', 'trà'], jam: ['/dʒæm/', 'n', 'mứt'],
+  sunlight: ['/ˈsʌnlaɪt/', 'n', 'ánh nắng mặt trời'], river: ['/ˈrɪvə/', 'n', 'dòng sông'],
+  a: ['/ə/', 'art', 'một'], an: ['/ən/', 'art', 'một'], the: ['/ðə/', 'art', 'cái/người (đã xác định)'],
+  i: ['/aɪ/', 'pron', 'tôi / mình / em'], you: ['/juː/', 'pron', 'bạn / các bạn'], he: ['/hiː/', 'pron', 'anh ấy / cậu ấy'],
+  she: ['/ʃiː/', 'pron', 'cô ấy / bạn nữ ấy'], it: ['/ɪt/', 'pron', 'nó'], we: ['/wiː/', 'pron', 'chúng ta'], they: ['/ðeɪ/', 'pron', 'họ / chúng'],
+  me: ['/miː/', 'pron', 'tôi (tân ngữ)'], him: ['/hɪm/', 'pron', 'anh ấy'], her: ['/hɜː/', 'pron', 'cô ấy / của cô ấy'],
+  us: ['/ʌs/', 'pron', 'chúng ta'], them: ['/ðem/', 'pron', 'họ'], my: ['/maɪ/', 'det', 'của tôi'],
+  your: ['/jɔː/', 'det', 'của bạn'], his: ['/hɪz/', 'det', 'của anh ấy'], our: ['/ˈaʊə/', 'det', 'của chúng ta'], their: ['/ðeə/', 'det', 'của họ'],
+  am: ['/æm/', 'v', 'là / thì'], is: ['/ɪz/', 'v', 'là / thì'], are: ['/ɑː/', 'v', 'là / thì / khỏe'],
+  was: ['/wɒz/', 'v', 'đã là'], were: ['/wɜː/', 'v', 'đã là'], be: ['/biː/', 'v', 'thì / là / ở'],
+  been: ['/biːn/', 'v', 'đã từng'], being: ['/ˈbiːɪŋ/', 'v', 'đang là'],
+  do: ['/duː/', 'v', 'làm'], does: ['/dʌz/', 'v', 'làm'], did: ['/dɪd/', 'v', 'đã làm'], done: ['/dʌn/', 'v', 'đã hoàn thành'],
+  have: ['/hæv/', 'v', 'có / ăn'], has: ['/hæz/', 'v', 'có'], had: ['/hæd/', 'v', 'đã có'],
+  can: ['/kæn/', 'modal', 'có thể'], could: ['/kʊd/', 'modal', 'có thể (quá khứ / lịch sự)'],
+  will: ['/wɪl/', 'modal', 'sẽ'], would: ['/wʊd/', 'modal', 'sẽ / muốn'], should: ['/ʃʊd/', 'modal', 'nên'],
+  must: ['/mʌst/', 'modal', 'phải'], may: ['/meɪ/', 'modal', 'có lẽ / xin phép'], might: ['/maɪt/', 'modal', 'có lẽ'],
+  "i'm": ['/aɪm/', 'phr', 'tôi là'], "you're": ['/jʊə/', 'phr', 'bạn là'], "he's": ['/hiːz/', 'phr', 'anh ấy là'],
+  "she's": ['/ʃiːz/', 'phr', 'cô ấy là'], "it's": ['/ɪts/', 'phr', 'nó là'], "we're": ['/wɪə/', 'phr', 'chúng ta là'], "they're": ['/ðeə/', 'phr', 'họ là'],
+  "don't": ['/dəʊnt/', 'phr', 'không'], "doesn't": ['/ˈdʌznt/', 'phr', 'không'], "didn't": ['/ˈdɪdnt/', 'phr', 'đã không'],
+  "can't": ['/kɑːnt/', 'phr', 'không thể'], "won't": ['/wəʊnt/', 'phr', 'sẽ không'], "isn't": ['/ˈɪznt/', 'phr', 'không phải'],
+  "aren't": ['/ɑːnt/', 'phr', 'không phải'], "let's": ['/lets/', 'phr', 'hãy cùng'],
+  hello: ['/həˈləʊ/', 'int', 'xin chào'], hi: ['/haɪ/', 'int', 'chào bạn'], goodbye: ['/ˌɡʊdˈbaɪ/', 'int', 'tạm biệt'],
+  bye: ['/baɪ/', 'int', 'tạm biệt'], please: ['/pliːz/', 'adv', 'làm ơn / vui lòng'],
+  thank: ['/θæŋk/', 'v', 'cảm ơn'], thanks: ['/θæŋks/', 'int', 'cảm ơn'], sorry: ['/ˈsɒri/', 'adj', 'xin lỗi'],
+  excuse: ['/ɪkˈskjuːz/', 'v', 'xin phép / thứ lỗi'], welcome: ['/ˈwelkəm/', 'adj', 'được chào đón'],
+  yes: ['/jes/', 'adv', 'vâng / có'], no: ['/nəʊ/', 'adv', 'không'], not: ['/nɒt/', 'adv', 'không'],
+  okay: ['/ˌəʊˈkeɪ/', 'int', 'được / ổn'], ok: ['/ˌəʊˈkeɪ/', 'int', 'được / ổn'],
+  what: ['/wɒt/', 'pron', 'cái gì / gì'], where: ['/weə/', 'adv', 'ở đâu'], when: ['/wen/', 'adv', 'khi nào'],
+  why: ['/waɪ/', 'adv', 'tại sao'], who: ['/huː/', 'pron', 'ai'], which: ['/wɪtʃ/', 'pron', 'cái nào'],
+  whose: ['/huːz/', 'pron', 'của ai'], how: ['/haʊ/', 'adv', 'như thế nào / bao nhiêu'],
+  this: ['/ðɪs/', 'det', 'này'], that: ['/ðæt/', 'det', 'kia / đó'], these: ['/ðiːz/', 'det', 'những cái này'],
+  those: ['/ðəʊz/', 'det', 'những cái kia'], here: ['/hɪə/', 'adv', 'ở đây'], there: ['/ðeə/', 'adv', 'ở kia'],
+  now: ['/naʊ/', 'adv', 'bây giờ'], then: ['/ðen/', 'adv', 'sau đó / khi đó'],
+  and: ['/ænd/', 'conj', 'và'], but: ['/bʌt/', 'conj', 'nhưng'], or: ['/ɔː/', 'conj', 'hoặc'],
+  so: ['/səʊ/', 'conj', 'vì vậy / rất'], because: ['/bɪˈkɒz/', 'conj', 'bởi vì'], although: ['/ɔːlˈðəʊ/', 'conj', 'mặc dù'],
+  though: ['/ðəʊ/', 'conj', 'mặc dù'], however: ['/haʊˈevə/', 'adv', 'tuy nhiên'], therefore: ['/ˈðeəfɔː/', 'adv', 'do đó'],
+  if: ['/ɪf/', 'conj', 'nếu'], unless: ['/ənˈles/', 'conj', 'trừ phi / nếu không'],
+  in: ['/ɪn/', 'prep', 'trong'], on: ['/ɒn/', 'prep', 'trên / vào'], at: ['/æt/', 'prep', 'tại / lúc'],
+  to: ['/tuː/', 'prep', 'tới / để'], for: ['/fɔː/', 'prep', 'cho / trong khoảng'], from: ['/frɒm/', 'prep', 'từ'],
+  with: ['/wɪð/', 'prep', 'với'], without: ['/wɪˈðaʊt/', 'prep', 'không có'], about: ['/əˈbaʊt/', 'prep', 'về / khoảng'],
+  by: ['/baɪ/', 'prep', 'bằng / bởi'], of: ['/ɒv/', 'prep', 'của'],
+  good: ['/ɡʊd/', 'adj', 'tốt / giỏi'], nice: ['/naɪs/', 'adj', 'đẹp / tốt bụng'], great: ['/ɡreɪt/', 'adj', 'tuyệt vời'],
+  fine: ['/faɪn/', 'adj', 'khỏe / ổn'], well: ['/wel/', 'adv', 'tốt / khỏe'], bad: ['/bæd/', 'adj', 'tệ / xấu'],
+  best: ['/best/', 'adj', 'tốt nhất'], better: ['/ˈbetə/', 'adj', 'tốt hơn'], worse: ['/wɜːs/', 'adj', 'tệ hơn'], worst: ['/wɜːst/', 'adj', 'tệ nhất'],
+  morning: ['/ˈmɔːnɪŋ/', 'n', 'buổi sáng'], afternoon: ['/ˌɑːftəˈnuːn/', 'n', 'buổi chiều'],
+  evening: ['/ˈiːvnɪŋ/', 'n', 'buổi tối'], night: ['/naɪt/', 'n', 'ban đêm'], day: ['/deɪ/', 'n', 'ngày'],
+  today: ['/təˈdeɪ/', 'adv', 'hôm nay'], tomorrow: ['/təˈmɒrəʊ/', 'adv', 'ngày mai'], yesterday: ['/ˈjestədeɪ/', 'adv', 'hôm qua'],
+  week: ['/wiːk/', 'n', 'tuần'], month: ['/mʌnθ/', 'n', 'tháng'], year: ['/jɪə/', 'n', 'năm'],
+  time: ['/taɪm/', 'n', 'thời gian'], hour: ['/ˈaʊə/', 'n', 'giờ / tiếng'], minute: ['/ˈmɪnɪt/', 'n', 'phút'], second: ['/ˈsekənd/', 'n', 'giây / thứ hai'],
+  always: ['/ˈɔːlweɪz/', 'adv', 'luôn luôn'], usually: ['/ˈjuːʒuəli/', 'adv', 'thường xuyên'],
+  often: ['/ˈɒfn/', 'adv', 'hay / thường'], sometimes: ['/ˈsʌmtaɪmz/', 'adv', 'thỉnh thoảng'],
+  never: ['/ˈnevə/', 'adv', 'không bao giờ'], every: ['/ˈevri/', 'det', 'mỗi / mọi'],
+  very: ['/ˈveri/', 'adv', 'rất'], really: ['/ˈrɪəli/', 'adv', 'thực sự'],
+  school: ['/skuːl/', 'n', 'trường học'], student: ['/ˈstjuːdnt/', 'n', 'học sinh / sinh viên'],
+  teacher: ['/ˈtiːtʃə/', 'n', 'giáo viên'], class: ['/klɑːs/', 'n', 'lớp học'],
+  classroom: ['/ˈklɑːsruːm/', 'n', 'phòng học'], homework: ['/ˈhəʊmwɜːk/', 'n', 'bài tập về nhà'], lesson: ['/ˈlesn/', 'n', 'bài học'],
+  english: ['/ˈɪŋɡlɪʃ/', 'n', 'tiếng Anh'], maths: ['/mæθs/', 'n', 'môn Toán'], science: ['/ˈsaɪəns/', 'n', 'khoa học'],
+  history: ['/ˈhɪstri/', 'n', 'lịch sử'], geography: ['/dʒiˈɒɡrəfi/', 'n', 'địa lý'], music: ['/ˈmjuːzɪk/', 'n', 'âm nhạc'], art: ['/ɑːt/', 'n', 'mỹ thuật / nghệ thuật'],
+  pronunciation: ['/prəˌnʌnsiˈeɪʃn/', 'n', 'cách phát âm'], pronounce: ['/prəˈnaʊns/', 'v', 'phát âm'],
+  vocabulary: ['/vəˈkæbjələri/', 'n', 'từ vựng'], grammar: ['/ˈɡræmə/', 'n', 'ngữ pháp'], dictionary: ['/ˈdɪkʃənri/', 'n', 'từ điển'],
+  listen: ['/ˈlɪsn/', 'v', 'nghe'], speak: ['/spiːk/', 'v', 'nói'], speaking: ['/ˈspiːkɪŋ/', 'n', 'kỹ năng nói'],
+  read: ['/riːd/', 'v', 'đọc'], write: ['/raɪt/', 'v', 'viết'], learn: ['/lɜːn/', 'v', 'học'],
+  study: ['/ˈstʌdi/', 'v', 'học tập / nghiên cứu'], practice: ['/ˈpræktɪs/', 'n', 'sự luyện tập'], practise: ['/ˈpræktɪs/', 'v', 'luyện tập'],
+  word: ['/wɜːd/', 'n', 'từ vựng'], sentence: ['/ˈsentəns/', 'n', 'câu'], question: ['/ˈkwestʃən/', 'n', 'câu hỏi'],
+  answer: ['/ˈɑːnsə/', 'v/n', 'trả lời / đáp án'], example: ['/ɪɡˈzɑːmpl/', 'n', 'ví dụ'], sound: ['/saʊnd/', 'n', 'âm thanh'], voice: ['/vɔɪs/', 'n', 'giọng nói'],
+  friend: ['/frend/', 'n', 'bạn bè'], family: ['/ˈfæməli/', 'n', 'gia đình'], mother: ['/ˈmʌðə/', 'n', 'mẹ'], father: ['/ˈfɑːðə/', 'n', 'bố / cha'],
+  parent: ['/ˈpeərənt/', 'n', 'bố hoặc mẹ'], parents: ['/ˈpeərənts/', 'n', 'bố mẹ'], brother: ['/ˈbrʌðə/', 'n', 'anh / em trai'], sister: ['/ˈsɪstə/', 'n', 'chị / em gái'],
+  people: ['/ˈpiːpl/', 'n', 'con người / mọi người'], person: ['/ˈpɜːsn/', 'n', 'một người'], child: ['/tʃaɪld/', 'n', 'đứa trẻ'], children: ['/ˈtʃɪldrən/', 'n', 'trẻ em'],
+  man: ['/mæn/', 'n', 'người đàn ông'], men: ['/men/', 'n', 'những người đàn ông'], woman: ['/ˈwʊmən/', 'n', 'người phụ nữ'], women: ['/ˈwɪmɪn/', 'n', 'những người phụ nữ'],
+  male: ['/meɪl/', 'adj/n', 'nam / giống đực'], female: ['/ˈfiːmeɪl/', 'adj/n', 'nữ / giống cái'], boy: ['/bɔɪ/', 'n', 'cậu bé'], girl: ['/ɡɜːl/', 'n', 'cô bé'],
+  name: ['/neɪm/', 'n', 'tên'], age: ['/eɪdʒ/', 'n', 'tuổi'],
+  house: ['/haʊs/', 'n', 'ngôi nhà'], home: ['/həʊm/', 'n', 'nhà / mái ấm'], room: ['/ruːm/', 'n', 'căn phòng'],
+  city: ['/ˈsɪti/', 'n', 'thành phố'], country: ['/ˈkʌntri/', 'n', 'đất nước / nông thôn'], village: ['/ˈvɪlɪdʒ/', 'n', 'ngôi làng'], street: ['/striːt/', 'n', 'con đường'],
+  world: ['/wɜːld/', 'n', 'thế giới'], earth: ['/ɜːθ/', 'n', 'Trái Đất'], water: ['/ˈwɔːtə/', 'n', 'nước'],
+  food: ['/fuːd/', 'n', 'thức ăn'], drink: ['/drɪŋk/', 'v/n', 'uống / đồ uống'], breakfast: ['/ˈbrekfəst/', 'n', 'bữa sáng'], lunch: ['/lʌntʃ/', 'n', 'bữa trưa'], dinner: ['/ˈdɪnə/', 'n', 'bữa tối'],
+  book: ['/bʊk/', 'n', 'quyển sách'], pen: ['/pen/', 'n', 'cây bút'], desk: ['/desk/', 'n', 'bàn học'], chair: ['/tʃeə/', 'n', 'cái ghế'],
+  table: ['/ˈteɪbl/', 'n', 'cái bàn'], computer: ['/kəmˈpjuːtə/', 'n', 'máy tính'], phone: ['/fəʊn/', 'n', 'điện thoại'], internet: ['/ˈɪntənet/', 'n', 'mạng Internet'],
+  love: ['/lʌv/', 'v/n', 'yêu thích / tình yêu'], like: ['/laɪk/', 'v', 'thích'], enjoy: ['/ɪnˈdʒɔɪ/', 'v', 'thích thú / tận hưởng'],
+  want: ['/wɒnt/', 'v', 'muốn'], need: ['/niːd/', 'v', 'cần'], know: ['/nəʊ/', 'v', 'biết'],
+  think: ['/θɪŋk/', 'v', 'nghĩ'], believe: ['/bɪˈliːv/', 'v', 'tin tưởng'], understand: ['/ˌʌndəˈstænd/', 'v', 'hiểu'], remember: ['/rɪˈmembə/', 'v', 'nhớ'],
+  make: ['/meɪk/', 'v', 'làm / tạo ra'], take: ['/teɪk/', 'v', 'lấy / mang'], give: ['/ɡɪv/', 'v', 'tặng / đưa'],
+  get: ['/ɡet/', 'v', 'nhận được / lấy'], go: ['/ɡəʊ/', 'v', 'đi'], come: ['/kʌm/', 'v', 'đến'],
+  see: ['/siː/', 'v', 'nhìn thấy'], look: ['/lʊk/', 'v', 'nhìn'], watch: ['/wɒtʃ/', 'v', 'xem'], find: ['/faɪnd/', 'v', 'tìm thấy'], help: ['/help/', 'v/n', 'giúp đỡ'],
+  work: ['/wɜːk/', 'v/n', 'làm việc / công việc'], play: ['/pleɪ/', 'v', 'chơi'], live: ['/lɪv/', 'v', 'sống'],
+  try: ['/traɪ/', 'v', 'cố gắng / thử'], start: ['/stɑːt/', 'v', 'bắt đầu'], finish: ['/ˈfɪnɪʃ/', 'v', 'hoàn thành'],
+  meet: ['/miːt/', 'v', 'gặp gỡ'], talk: ['/tɔːk/', 'v', 'nói chuyện'], tell: ['/tel/', 'v', 'kể / bảo'], say: ['/seɪ/', 'v', 'nói'], ask: ['/ɑːsk/', 'v', 'hỏi'],
+  happy: ['/ˈhæpi/', 'adj', 'vui vẻ / hạnh phúc'], sad: ['/sæd/', 'adj', 'buồn'], beautiful: ['/ˈbjuːtɪfl/', 'adj', 'xinh đẹp / tuyệt đẹp'],
+  wonderful: ['/ˈwʌndəfl/', 'adj', 'tuyệt vời'], important: ['/ɪmˈpɔːtnt/', 'adj', 'quan trọng'], different: ['/ˈdɪfrənt/', 'adj', 'khác biệt'],
+  difficult: ['/ˈdɪfɪkəlt/', 'adj', 'khó khăn'], interesting: ['/ˈɪntrəstɪŋ/', 'adj', 'thú vị'], exciting: ['/ɪkˈsaɪtɪŋ/', 'adj', 'hào hứng / thú vị'],
+  famous: ['/ˈfeɪməs/', 'adj', 'nổi tiếng'], favourite: ['/ˈfeɪvərɪt/', 'adj', 'yêu thích'], popular: ['/ˈpɒpjələ/', 'adj', 'phổ biến'],
+  modern: ['/ˈmɒdn/', 'adj', 'hiện đại'], traditional: ['/trəˈdɪʃənl/', 'adj', 'truyền thống'],
+  environment: ['/ɪnˈvaɪrənmənt/', 'n', 'môi trường'], environmental: ['/ɪnˌvaɪrənˈmentl/', 'adj', 'thuộc về môi trường'],
+  nature: ['/ˈneɪtʃə/', 'n', 'thiên nhiên'], health: ['/helθ/', 'n', 'sức khỏe'], healthy: ['/ˈhelθi/', 'adj', 'khỏe mạnh'], future: ['/ˈfjuːtʃə/', 'n', 'tương lai'],
+  schedule: ['/ˈʃedjuːl/', 'n', 'lịch trình / thời khóa biểu'], queue: ['/kjuː/', 'n', 'hàng người xếp hàng'],
+  wednesday: ['/ˈwenzdeɪ/', 'n', 'Thứ Tư'], february: ['/ˈfebruəri/', 'n', 'Tháng Hai'], knight: ['/naɪt/', 'n', 'hiệp sĩ'], receipt: ['/rɪˈsiːt/', 'n', 'biên lai / hóa đơn'],
+  enough: ['/ɪˈnʌf/', 'det/adv', 'đủ'], through: ['/θruː/', 'prep', 'xuyên qua'], thought: ['/θɔːt/', 'n/v', 'suy nghĩ / đã nghĩ'],
+  laugh: ['/lɑːf/', 'v', 'cười'], cough: ['/kɒf/', 'v/n', 'ho / cơn ho'], knowledge: ['/ˈnɒlɪdʒ/', 'n', 'kiến thức'],
+  one: ['/wʌn/', 'num', 'một'], two: ['/tuː/', 'num', 'hai'], three: ['/θriː/', 'num', 'ba'], four: ['/fɔː/', 'num', 'bốn'], five: ['/faɪv/', 'num', 'năm'],
+  six: ['/sɪks/', 'num', 'sáu'], seven: ['/ˈsevn/', 'num', 'bảy'], eight: ['/eɪt/', 'num', 'tám'], nine: ['/naɪn/', 'num', 'chín'], ten: ['/ten/', 'num', 'mười'],
+  hundred: ['/ˈhʌndrəd/', 'num', 'trăm'], thousand: ['/ˈθaʊznd/', 'num', 'nghìn'], million: ['/ˈmɪljən/', 'num', 'triệu'],
+  vietnam: ['/ˌvjetˈnæm/', 'n', 'Việt Nam'], vietnamese: ['/ˌvjetnəˈmiːz/', 'adj/n', 'người/tiếng Việt Nam'],
+};
+
+const PHRASE_VI = {
+  'how are you': 'Bạn có khỏe không?',
+  'how are you today': 'Hôm nay bạn có khỏe không?',
+  "i'm fine thank you": 'Mình khỏe, cảm ơn bạn.',
+  'nice to meet you': 'Rất vui được gặp bạn!',
+  'thank you very much': 'Cảm ơn bạn rất nhiều!',
+  'good morning': 'Chào buổi sáng!',
+  'good afternoon': 'Chào buổi chiều!',
+  'good evening': 'Chào buổi tối!',
+  'good night': 'Chúc ngủ ngon!',
+  'excuse me': 'Xin lỗi (cho tôi hỏi / làm phiền một chút)!',
+  'see you later': 'Hẹn gặp lại sau nhé!',
+  'see you soon': 'Hẹn sớm gặp lại nhé!',
+  'what is your name': 'Tên của bạn là gì?',
+  'i love learning english': 'Mình rất thích học tiếng Anh.',
+  'practice makes perfect': 'Có công mài sắt, có ngày nên kim.',
 };
 
 let dictCache = null;
+const onlineViCache = new Map();
 
 function buildDict() {
   if (dictCache) return dictCache;
   const map = new Map();
-  Object.entries(EXTRA_IPA).forEach(([w, ipa]) => map.set(w, { ipa, pos: '', vn: '' }));
+  Object.entries(EXTRA_IPA).forEach(([w, val]) => {
+    map.set(w, { ipa: val[0], pos: val[1], vn: val[2] });
+  });
   for (const u of ALL) {
     for (const [w, ipa, pos, vn] of u.vocab || []) {
       const key = String(w || '').trim().toLowerCase();
@@ -76,27 +164,15 @@ function appendPastEd(stemIpa) {
   return `/${s}d/`;
 }
 
-// Chuyển đổi dựa trên quy tắc đánh vần (G2P) khi từ chưa có sẵn trong từ điển
 export function estimateWordIpa(rawWord) {
   let w = String(rawWord || '').toLowerCase().replace(/[^a-z']/g, '');
   if (!w) return '';
 
-  // Tách hậu tố phổ biến để ghép âm chính xác hơn
   let tail = '';
   const suffixes = [
-    [/tion$/, 'ʃn'],
-    [/sion$/, 'ʒn'],
-    [/cious$|tious$/, 'ʃəs'],
-    [/ture$/, 'tʃə'],
-    [/ment$/, 'mənt'],
-    [/ness$/, 'nəs'],
-    [/able$/, 'əbl'],
-    [/ible$/, 'ɪbl'],
-    [/full?$/, 'fl'],
-    [/less$/, 'ləs'],
-    [/ous$/, 'əs'],
-    [/ing$/, 'ɪŋ'],
-    [/ly$/, 'li'],
+    [/tion$/, 'ʃn'], [/sion$/, 'ʒn'], [/cious$|tious$/, 'ʃəs'], [/ture$/, 'tʃə'],
+    [/ment$/, 'mənt'], [/ness$/, 'nəs'], [/able$/, 'əbl'], [/ible$/, 'ɪbl'],
+    [/full?$/, 'fl'], [/less$/, 'ləs'], [/ous$/, 'əs'], [/ing$/, 'ɪŋ'], [/ly$/, 'li'],
   ];
   for (const [re, ph] of suffixes) {
     if (w.length > 5 && re.test(w)) {
@@ -106,9 +182,7 @@ export function estimateWordIpa(rawWord) {
     }
   }
 
-  // Bỏ -e câm cuối khi có nguyên âm trước (make -> meɪk)
   w = w.replace(/^kn/, 'n').replace(/^wr/, 'r').replace(/mb$/, 'm').replace(/igh/g, 'aɪ');
-
   const rules = [
     ['air', 'eə'], ['ear', 'ɪə'], ['eer', 'ɪə'], ['oor', 'ɔː'], ['our', 'aʊə'],
     ['ch', 'tʃ'], ['sh', 'ʃ'], ['th', 'θ'], ['ph', 'f'], ['qu', 'kw'], ['ng', 'ŋ'], ['ck', 'k'],
@@ -117,21 +191,17 @@ export function estimateWordIpa(rawWord) {
     ['ar', 'ɑː'], ['or', 'ɔː'], ['er', 'ə'], ['ir', 'ɜː'], ['ur', 'ɜː'],
   ];
 
-  // Magic-e pattern on single short root
   w = w
     .replace(/([bcdfghjklmnpqrstvwxyz])a([bcdfghjklmnpqrstvwxyz])e$/g, '$1eɪ$2')
     .replace(/([bcdfghjklmnpqrstvwxyz])i([bcdfghjklmnpqrstvwxyz])e$/g, '$1aɪ$2')
     .replace(/([bcdfghjklmnpqrstvwxyz])o([bcdfghjklmnpqrstvwxyz])e$/g, '$1əʊ$2')
     .replace(/([bcdfghjklmnpqrstvwxyz])u([bcdfghjklmnpqrstvwxyz])e$/g, '$1juː$2');
 
-  if (w.length > 2 && w.endsWith('e') && !/(ee|ie|ye)$/.test(w)) {
-    w = w.slice(0, -1);
-  }
+  if (w.length > 2 && w.endsWith('e') && !/(ee|ie|ye)$/.test(w)) w = w.slice(0, -1);
 
   let out = '';
   let i = 0;
   while (i < w.length) {
-    // Đã thay nguyên âm ghép ở bước magic-e
     const rest = w.slice(i);
     if (/^(eɪ|aɪ|əʊ|juː|aʊə|iː|uː|ɔː|ɑː|ɜː|ɪə|eə|aʊ|ɔɪ|tʃ)/.test(rest)) {
       const m = rest.match(/^(eɪ|aɪ|əʊ|juː|aʊə|iː|uː|ɔː|ɑː|ɜː|ɪə|eə|aʊ|ɔɪ|tʃ)/)[1];
@@ -152,10 +222,7 @@ export function estimateWordIpa(rawWord) {
 
     const ch = w[i];
     const next = w[i + 1] || '';
-    if (ch === next && /[bcdfglmnprstvz]/.test(ch)) {
-      i++;
-      continue; // phụ âm đôi đọc 1 âm
-    }
+    if (ch === next && /[bcdfglmnprstvz]/.test(ch)) { i++; continue; }
     if (ch === 'c') out += /[eiy]/.test(next) ? 's' : 'k';
     else if (ch === 'g') out += /[eiy]/.test(next) ? 'dʒ' : 'ɡ';
     else if (ch === 'j') out += 'dʒ';
@@ -166,8 +233,7 @@ export function estimateWordIpa(rawWord) {
     else if (ch === 'i') out += 'ɪ';
     else if (ch === 'o') out += 'ɒ';
     else if (ch === 'u') out += 'ʌ';
-    else if (ch === "'") { /* bỏ qua dấu nháy */ }
-    else out += ch;
+    else if (ch !== "'") out += ch;
     i++;
   }
   return `/${out}${tail}/`;
@@ -181,10 +247,8 @@ export function lookupWordIpa(rawWord) {
   const direct = dict.get(clean);
   if (direct) return { word: clean, ipa: direct.ipa, pos: direct.pos, vn: direct.vn, exact: true };
 
-  // Thử bỏ đuôi biến thể -s / -es / -ed / -ing để tra tiếp trong từ điển chuẩn
   if (clean.endsWith('ies') && clean.length > 4) {
-    const base = clean.slice(0, -3) + 'y';
-    const hit = dict.get(base);
+    const hit = dict.get(clean.slice(0, -3) + 'y');
     if (hit) return { word: clean, ipa: `/${stripSlashes(hit.ipa)}z/`, pos: hit.pos, vn: hit.vn, exact: true };
   }
   if (clean.endsWith('es') && clean.length > 3) {
@@ -197,11 +261,11 @@ export function lookupWordIpa(rawWord) {
   }
   if (clean.endsWith('ed') && clean.length > 4) {
     const hit = dict.get(clean.slice(0, -2)) || dict.get(clean.slice(0, -1));
-    if (hit) return { word: clean, ipa: appendPastEd(hit.ipa), pos: hit.pos, vn: hit.vn, exact: true };
+    if (hit) return { word: clean, ipa: appendPastEd(hit.ipa), pos: hit.pos, vn: hit.vn ? `đã ${hit.vn}` : '', exact: true };
   }
   if (clean.endsWith('ing') && clean.length > 5) {
     const hit = dict.get(clean.slice(0, -3)) || dict.get(clean.slice(0, -3) + 'e');
-    if (hit) return { word: clean, ipa: `/${stripSlashes(hit.ipa)}ɪŋ/`, pos: hit.pos, vn: hit.vn, exact: true };
+    if (hit) return { word: clean, ipa: `/${stripSlashes(hit.ipa)}ɪŋ/`, pos: hit.pos, vn: hit.vn ? `đang ${hit.vn}` : '', exact: true };
   }
 
   return { word: clean, ipa: estimateWordIpa(clean), pos: '', vn: '', exact: false };
@@ -212,7 +276,8 @@ export function transcribeText(input) {
   if (!clean) return null;
 
   const dict = buildDict();
-  const wholeHit = dict.get(clean.toLowerCase());
+  const normPhrase = clean.toLowerCase().replace(/[?.!,]+$/g, '').trim();
+  const wholeHit = dict.get(normPhrase);
   if (wholeHit) {
     return {
       text: clean,
@@ -222,6 +287,8 @@ export function transcribeText(input) {
       allExact: true,
       pos: wholeHit.pos,
       vn: wholeHit.vn,
+      hasExactPhraseVi: Boolean(wholeHit.vn),
+      onlineVi: onlineViCache.get(clean.toLowerCase()) || '',
       words: [{ word: clean, ipa: wholeHit.ipa, exact: true, pos: wholeHit.pos, vn: wholeHit.vn }],
     };
   }
@@ -229,12 +296,19 @@ export function transcribeText(input) {
   const rawTokens = clean.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?(?:-[a-zA-Z]+)*/g) || [];
   if (!rawTokens.length) return null;
 
-  const words = rawTokens.map((tok) => {
-    const res = lookupWordIpa(tok);
-    return res || { word: tok, ipa: '', exact: false, pos: '', vn: '' };
-  });
+  const words = rawTokens.map((tok) => lookupWordIpa(tok) || { word: tok, ipa: '', exact: false, pos: '', vn: '' });
   const combined = '/' + words.map((w) => stripSlashes(w.ipa)).filter(Boolean).join(' ') + '/';
   const exactCount = words.filter((w) => w.exact).length;
+
+  // Ghép nghĩa câu hoặc từng từ có sẵn
+  let vn = PHRASE_VI[normPhrase] || '';
+  if (!vn && words.length === 1) vn = words[0].vn;
+  if (!vn && words.length > 1) {
+    const glosses = words.map((w) => w.vn ? w.vn.split('/')[0].trim() : '');
+    if (glosses.some(Boolean)) {
+      vn = words.map((w, idx) => glosses[idx] ? `${w.word} (${glosses[idx]})` : w.word).join(' · ');
+    }
+  }
 
   return {
     text: clean,
@@ -243,7 +317,37 @@ export function transcribeText(input) {
     totalCount: words.length,
     allExact: exactCount === words.length,
     pos: words.length === 1 ? words[0].pos : '',
-    vn: words.length === 1 ? words[0].vn : '',
+    vn,
+    hasExactPhraseVi: Boolean(PHRASE_VI[normPhrase]) || words.length === 1 && Boolean(words[0].vn),
+    onlineVi: onlineViCache.get(clean.toLowerCase()) || '',
     words,
   };
+}
+
+// Dịch trực tuyến miễn phí cho các từ/câu ngoài từ điển SGK (khi dùng HTTP/HTTPS)
+export async function translateEnToViOnline(input) {
+  const clean = String(input || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const key = clean.toLowerCase();
+  if (onlineViCache.has(key)) return onlineViCache.get(key);
+  if (typeof fetch !== 'function' || (typeof location !== 'undefined' && location.protocol === 'file:')) return '';
+
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 3200) : null;
+  try {
+    const res = await fetch(
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|vi`,
+      ctrl ? { signal: ctrl.signal } : undefined,
+    );
+    if (!res.ok) return '';
+    const data = await res.json();
+    const tr = String(data?.responseData?.translatedText || '').trim();
+    if (!tr || tr.toLowerCase() === key) return '';
+    onlineViCache.set(key, tr);
+    return tr;
+  } catch (e) {
+    return '';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

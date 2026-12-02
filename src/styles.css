@@ -56,6 +56,7 @@ footer{text-align:center;color:var(--mut);font-size:13px;padding:22px 16px 30px;
 .lookup-card{border-top:5px solid var(--pri);background:linear-gradient(180deg,#ffffff,#f8fbff)}
 .lookup-box{margin-top:10px;padding:12px 14px;border-radius:14px;background:#fff;border:1.5px solid #dce6f8}
 .lookup-ipa{font-size:21px;font-weight:800;color:#5b4cc4;background:#f3f1ff;padding:3px 10px;border-radius:8px;display:inline-block}
+.lookup-vi{margin:8px 0 2px;padding:8px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d;font-size:15px}
 .lookup-words{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .lookup-chip{display:inline-flex;align-items:center;gap:4px;background:#f5f8ff;border:1px solid #dce5f7;border-radius:10px;padding:4px 8px;font-size:13px}
 .ipa-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px}
