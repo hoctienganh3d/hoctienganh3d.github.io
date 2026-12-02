@@ -9,7 +9,7 @@ import {
 } from './speech.js';
 import { getVocabKnown, toggleVocabKnown } from './auth.js';
 import { esc, normEn } from './util.js';
-import { transcribeText } from './phonetics.js';
+import { transcribeText, translateEnToViOnline } from './phonetics.js';
 
 export const IPA_DATA = {
   vowels: [
@@ -229,25 +229,36 @@ function buildVoiceOptions(enVoices, curUri) {
 function renderLookupHtml(query, recordingTargetId, lastSpeakResult) {
   const res = transcribeText(query);
   if (!res) {
-    return '<div class="lookup-box muted">Nhập từ hoặc câu tiếng Anh bất kỳ ở ô trên để hiện phiên âm IPA và nghe giọng Nữ / Nam.</div>';
+    return '<div class="lookup-box muted">Nhập từ hoặc câu tiếng Anh bất kỳ ở ô trên để hiện phiên âm IPA, dịch nghĩa tiếng Việt và nghe giọng Nữ / Nam.</div>';
   }
   const srcTag = res.allExact
     ? '<span class="tag" style="--c:#2bb673">✔ Phiên âm từ điển chuẩn</span>'
     : res.exactCount > 0
       ? `<span class="tag" style="--c:#2f6be0">✔ ${res.exactCount}/${res.totalCount} từ chuẩn · Còn lại tự động</span>`
       : '<span class="tag" style="--c:#ff8c42">✨ Phiên âm tự động (quy tắc phát âm)</span>';
-  const meaning = res.vn ? `<div style="margin:4px 0"><b>Nghĩa SGK:</b> ${esc(res.vn)} ${res.pos ? `<i>(${esc(res.pos)})</i>` : ''}</div>` : '';
+
+  let viHtml = '';
+  if (res.onlineVi) {
+    viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Dịch nghĩa:</b> ${esc(res.onlineVi)}${res.vn && res.words.length === 1 && res.vn !== res.onlineVi ? ` <small class="muted">(Từ điển: ${esc(res.vn)})</small>` : ''}</div>`;
+  } else if (res.hasExactPhraseVi && res.vn) {
+    viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Nghĩa tiếng Việt:</b> ${esc(res.vn)} ${res.pos ? `<i>(${esc(res.pos)})</i>` : ''}</div>`;
+  } else if (res.vn) {
+    viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Dịch từng từ:</b> ${esc(res.vn)} <button type="button" class="chip on" id="btnTransOnline" data-q="${esc(res.text)}" style="margin-left:6px">🌐 Dịch mượt cả câu</button></div>`;
+  } else {
+    viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Nghĩa tiếng Việt:</b> <span class="muted">Từ mới ngoài từ điển SGK</span> <button type="button" class="chip on" id="btnTransOnline" data-q="${esc(res.text)}" style="margin-left:6px">🌐 Tra nghĩa ngay</button></div>`;
+  }
+
   const wordBreakdown = res.words.length > 1
-    ? `<div class="lookup-words">${res.words.map((w) => `<span class="lookup-chip"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> <button type="button" class="spk-btn" data-say="${esc(w.word)}" title="Nghe từ ${esc(w.word)}">🔊</button></span>`).join('')}</div>`
+    ? `<div class="lookup-words">${res.words.map((w) => `<span class="lookup-chip"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span>${w.vn ? `<small class="muted">(${esc(w.vn.split('/')[0].trim())})</small>` : ''} <button type="button" class="spk-btn" data-say="${esc(w.word)}" title="Nghe từ ${esc(w.word)}">🔊</button></span>`).join('')}</div>`
     : '';
   const isRec = recordingTargetId === 'lookup-word';
   return `<div class="lookup-box">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-      <div>
+      <div style="flex:1;min-width:240px">
         <div style="margin-bottom:6px">${srcTag}</div>
         <div style="font-size:24px;font-weight:800;color:var(--ink)">${esc(res.text)}</div>
         <div style="margin:6px 0"><span class="lookup-ipa">${esc(res.ipa)}</span></div>
-        ${meaning}
+        ${viHtml}
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <button type="button" class="btn" data-lk-say="${esc(res.text)}" style="margin:0;padding:9px 14px">🔊 Nghe chuẩn</button>
@@ -377,10 +388,10 @@ export function mountIpaStudio(host, initTab = 'ipa') {
       const lookupExamples = ['environment', 'pronunciation', 'schedule', 'beautiful', 'How are you today?'];
       body = `
         <div class="card lookup-card">
-          <h3>🔍 Gõ từ hoặc câu Tiếng Anh để xem phiên âm IPA & Nghe đọc</h3>
+          <h3>🔍 Gõ từ hoặc câu Tiếng Anh để xem phiên âm IPA, dịch nghĩa & Nghe đọc</h3>
           <div class="ans">
             <input id="ipaLookupInp" value="${esc(lookupQuery)}" placeholder="Gõ từ hoặc câu bất kỳ (vd: environment, pronunciation, schedule, How are you?)..." autocomplete="off" spellcheck="false">
-            <button type="button" class="btn" id="ipaLookupBtn" style="margin:0">🔍 Phiên âm & Nghe</button>
+            <button type="button" class="btn" id="ipaLookupBtn" style="margin:0">🔍 Phiên âm & Dịch</button>
           </div>
           <div class="chips" style="margin-top:8px">
             <span class="muted" style="align-self:center;font-size:13px">Thử nhanh:</span>
@@ -622,15 +633,38 @@ export function mountIpaStudio(host, initTab = 'ipa') {
     if (tab === 'ipa') {
       const lookupInp = host.querySelector('#ipaLookupInp');
       const lookupResBox = host.querySelector('#ipaLookupRes');
+      const fetchOnlineVi = async (qText) => {
+        const cleanQ = String(qText || '').trim();
+        if (!cleanQ) return;
+        const viEl = lookupResBox.querySelector('#ipaLookupVi');
+        const trBtn = lookupResBox.querySelector('#btnTransOnline');
+        if (trBtn) { trBtn.disabled = true; trBtn.textContent = '⏳ Đang dịch...'; }
+        const tr = await translateEnToViOnline(cleanQ);
+        if (!host.isConnected || lookupQuery.trim().toLowerCase() !== cleanQ.toLowerCase()) return;
+        if (tr) {
+          lookupResBox.innerHTML = renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult);
+          bindLookupRes();
+        } else if (trBtn) {
+          trBtn.disabled = false;
+          trBtn.textContent = '🌐 Thử dịch lại';
+        } else if (viEl) {
+          viEl.innerHTML += ' <span class="muted">(Chưa tải được dịch online)</span>';
+        }
+      };
       const bindLookupRes = () => {
         lookupResBox.querySelector('[data-lk-say]')?.addEventListener('click', (e) => speak(e.currentTarget.dataset.lkSay));
         lookupResBox.querySelector('#micLookupWord')?.addEventListener('click', () => triggerMicCheck('lookup-word', lookupQuery));
+        lookupResBox.querySelector('#btnTransOnline')?.addEventListener('click', (e) => fetchOnlineVi(e.currentTarget.dataset.q));
       };
       const updateLookupBox = (andSpeak = false) => {
         lookupQuery = lookupInp.value;
         lookupResBox.innerHTML = renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult);
         bindLookupRes();
-        if (andSpeak && lookupQuery.trim()) speak(lookupQuery);
+        if (andSpeak && lookupQuery.trim()) {
+          speak(lookupQuery);
+          const curRes = transcribeText(lookupQuery);
+          if (curRes && !curRes.hasExactPhraseVi && !curRes.onlineVi) fetchOnlineVi(lookupQuery);
+        }
       };
       bindLookupRes();
       lookupInp.addEventListener('input', () => updateLookupBox(false));
