@@ -11,7 +11,7 @@ import { getCloudStatus, onCloudStatus, pingCloud, fetchCloudExams } from './db.
 import { speak, stopSpeak, stopSpeakingCheck, getAccent, setAccent, getGender, setGender, getRate, setRate } from './speech.js';
 import { store, gradeText, esc, fmScore } from './util.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const CLOUD_EXAMS_TTL_MS = 12 * 3600 * 1000;
 const app = document.getElementById('app');
 let live = null;

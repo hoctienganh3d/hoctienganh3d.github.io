@@ -10,7 +10,10 @@ import {
 } from './speech.js';
 import { getVocabKnown, toggleVocabKnown } from './auth.js';
 import { esc, normEn } from './util.js';
-import { transcribeText, translateEnToViOnline } from './phonetics.js';
+import {
+  POS_LABEL_VI, looksLikeVietnamese, searchViToEn, loadDetailedWordEntry,
+  transcribeText, translateEnToViOnline, translateViToEnOnline, getCachedViToEnTranslation,
+} from './phonetics.js';
 
 export const IPA_DATA = {
   vowels: [
@@ -250,10 +253,123 @@ function buildVoiceOptions(enVoices, curUri) {
   ].join('');
 }
 
-function renderLookupHtml(query, recordingTargetId, lastSpeakResult) {
-  const res = transcribeText(query);
+function renderRichDetailsHtml(res) {
+  const details = res.details;
+  const isSingleWord = res.words.length === 1 && /^[a-z]+(?:-[a-z]+)?$/i.test(res.words[0].word);
+  if (!details || !details.senses?.length) {
+    if (!isSingleWord) return '';
+    return `<div class="dict-details">
+      <div class="dict-head">
+        <span class="muted">📖 Muốn xem thêm các nghĩa, từ loại & ví dụ theo từng ngữ cảnh?</span>
+        <button type="button" class="chip on" id="btnLoadRichDict" data-w="${esc(res.words[0].word)}">📚 Tải từ điển đa nghĩa chi tiết</button>
+      </div>
+    </div>`;
+  }
+
+  const sensesHtml = details.senses.map((s, idx) => `
+    <div class="sense-row">
+      <div class="sense-meta">
+        <b>${idx + 1}.</b>
+        <span class="pos-badge">${esc(POS_LABEL_VI[s.pos] || s.pos || 'Từ vựng')}</span>
+        ${s.ctx ? `<span class="ctx-badge">${esc(s.ctx)}</span>` : ''}
+      </div>
+      <div class="sense-vi">${esc(s.vi)}</div>
+      ${s.defEn && s.defEn !== s.vi ? `<div class="muted" style="font-size:13px"><i>(${esc(s.defEn)})</i></div>` : ''}
+      ${s.en ? `<div class="sense-ex">💬 <i>"${esc(s.en)}"</i> <button type="button" class="spk-btn" data-say="${esc(s.en)}" title="Nghe câu ví dụ">🔊</button></div>` : ''}
+      ${s.exVi ? `<div class="sense-ex-vi">↳ ${esc(s.exVi)}</div>` : ''}
+    </div>
+  `).join('');
+
+  const phrasesHtml = details.phrases?.length
+    ? `<div class="dict-phrases"><b>🔗 Cụm từ & Cách dùng hay gặp:</b><ul class="th" style="margin-top:4px">${details.phrases.map(([p, pv]) => `<li><b>${esc(p)}</b> <button type="button" class="spk-btn" data-say="${esc(p)}">🔊</button> : ${esc(pv)}</li>`).join('')}</ul></div>`
+    : '';
+
+  const synHtml = details.synonyms?.length
+    ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:13px"><b>🔁 Đồng nghĩa:</b></span>${details.synonyms.map((sw) => `<button type="button" class="chip pick-en-word" data-w="${esc(sw)}">${esc(sw)}</button>`).join('')}</div>`
+    : '';
+
+  const needMoreBtn = isSingleWord && details.senses.length <= 1 && !String(details.source || '').includes('Oxford')
+    ? `<button type="button" class="chip on" id="btnLoadRichDict" data-w="${esc(res.words[0].word)}">📚 Mở rộng thêm nghĩa Oxford</button>`
+    : '';
+
+  return `<div class="dict-details">
+    <div class="dict-head">
+      <span>📚 <b>Từ điển chi tiết (${details.senses.length} nghĩa / trường hợp):</b> <small class="muted">${esc(details.source || '')}</small></span>
+      ${needMoreBtn}
+    </div>
+    <div class="dict-senses">${sensesHtml}</div>
+    ${phrasesHtml}
+    ${synHtml}
+  </div>`;
+}
+
+function renderViToEnHtml(query) {
+  const clean = String(query || '').trim();
+  const hits = searchViToEn(clean);
+  const trEn = getCachedViToEnTranslation(clean);
+  const trRes = trEn ? transcribeText(trEn) : null;
+
+  const trBox = trEn
+    ? `<div class="lookup-vi" style="background:#eef4ff;border-color:#cddcff;color:#1e3a8a">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <div>
+            <b>🇬🇧 Dịch sang Tiếng Anh:</b> <span style="font-size:19px;font-weight:800">${esc(trEn)}</span>
+            ${trRes ? `<div style="margin-top:4px"><span class="ipa">${esc(trRes.ipa)}</span></div>` : ''}
+          </div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap">
+            <button type="button" class="spk-btn" data-say="${esc(trEn)}">🔊 Nghe chuẩn</button>
+            <button type="button" class="spk-btn f" data-say="${esc(trEn)}" data-gender="female">👩 Nữ AI</button>
+            <button type="button" class="spk-btn m" data-say="${esc(trEn)}" data-gender="male">👨 Nam AI</button>
+            <button type="button" class="spk-btn" data-say="${esc(trEn)}" data-rate="0.72">🐢 Chậm</button>
+          </div>
+        </div>
+      </div>`
+    : `<div class="lookup-vi" style="background:#f8fafe;border-color:#dce6f8;color:var(--ink)">
+        🇻🇳 Đang tra từ điển <b>Việt → Anh</b> cho "<b>${esc(clean)}</b>"
+        <button type="button" class="chip on" id="btnTransViEn" data-q="${esc(clean)}" style="margin-left:8px">🌐 Dịch cả câu sang Tiếng Anh</button>
+      </div>`;
+
+  const cardsHtml = hits.length
+    ? `<div style="margin-top:10px"><b>📖 Các từ Tiếng Anh tương ứng (${hits.length} kết quả theo từng sắc thái):</b>
+        <div class="vi-match-grid">
+          ${hits.map((h) => `
+            <div class="vi-match-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                <div><b style="font-size:18px;color:var(--pri)">${esc(h.word)}</b> <span class="ipa">${esc(h.ipa)}</span></div>
+                <div style="display:flex;gap:4px">
+                  <button type="button" class="spk-btn" data-say="${esc(h.word)}" title="Nghe phát âm">🔊</button>
+                  <button type="button" class="chip on pick-en-word" data-w="${esc(h.word)}" style="padding:4px 9px">Chi tiết ›</button>
+                </div>
+              </div>
+              <div style="font-size:13px">
+                ${h.senses.slice(0, 3).map((s) => `<div><span class="pos-badge">${esc(s.pos || 'word')}</span> ${s.ctx ? `<i>(${esc(s.ctx)})</i>: ` : ''}${esc(s.vi)}</div>`).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>`
+    : `<p class="muted" style="margin-top:8px">Chưa thấy từ trùng khớp trực tiếp trong kho SGK — bấm nút <b>🌐 Dịch cả câu sang Tiếng Anh</b> ở trên để dịch ngay nhé.</p>`;
+
+  return `<div class="lookup-box">
+    <div style="margin-bottom:6px"><span class="tag" style="--c:#2f6be0">🇻🇳 → 🇬🇧 Từ điển Việt – Anh</span></div>
+    ${trBox}
+    ${cardsHtml}
+  </div>`;
+}
+
+function renderLookupHtml(query, dictDir, recordingTargetId, lastSpeakResult) {
+  const clean = String(query || '').trim();
+  if (!clean) {
+    return '<div class="lookup-box muted">Nhập từ/câu Tiếng Anh hoặc Tiếng Việt ở ô trên để tra từ điển 2 chiều Anh–Việt / Việt–Anh chi tiết từng trường hợp, phiên âm IPA và nghe giọng chuẩn.</div>';
+  }
+  const effectiveDir = dictDir === 'auto' ? (looksLikeVietnamese(clean) ? 'vi-en' : 'en-vi') : dictDir;
+  if (effectiveDir === 'vi-en') {
+    return renderViToEnHtml(clean);
+  }
+
+  const res = transcribeText(clean);
   if (!res) {
-    return '<div class="lookup-box muted">Nhập từ hoặc câu tiếng Anh bất kỳ ở ô trên để hiện phiên âm IPA, dịch nghĩa tiếng Việt và nghe giọng Nữ / Nam.</div>';
+    return renderViToEnHtml(clean);
   }
   const srcTag = res.allExact
     ? '<span class="tag" style="--c:#2bb673">✔ Phiên âm từ điển chuẩn</span>'
@@ -263,9 +379,9 @@ function renderLookupHtml(query, recordingTargetId, lastSpeakResult) {
 
   let viHtml = '';
   if (res.onlineVi) {
-    viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Dịch nghĩa:</b> ${esc(res.onlineVi)}${res.vn && res.words.length === 1 && res.vn !== res.onlineVi ? ` <small class="muted">(Từ điển: ${esc(res.vn)})</small>` : ''}</div>`;
+    viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Dịch nghĩa nhanh:</b> ${esc(res.onlineVi)}${res.vn && res.words.length === 1 && res.vn !== res.onlineVi ? ` <small class="muted">(Từ điển: ${esc(res.vn)})</small>` : ''}</div>`;
   } else if (res.hasExactPhraseVi && res.vn) {
-    viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Nghĩa tiếng Việt:</b> ${esc(res.vn)} ${res.pos ? `<i>(${esc(res.pos)})</i>` : ''}</div>`;
+    viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Nghĩa chính:</b> ${esc(res.vn)} ${res.pos ? `<i>(${esc(res.pos)})</i>` : ''}${res.details?.senses?.length > 1 ? ` <span class="tag" style="--c:#2b8a3e">${res.details.senses.length} trường hợp dùng</span>` : ''}</div>`;
   } else if (res.vn) {
     viHtml = `<div class="lookup-vi" id="ipaLookupVi">🇻🇳 <b>Dịch từng từ:</b> ${esc(res.vn)} <button type="button" class="chip on" id="btnTransOnline" data-q="${esc(res.text)}" style="margin-left:6px">🌐 Dịch mượt cả câu</button></div>`;
   } else {
@@ -273,7 +389,7 @@ function renderLookupHtml(query, recordingTargetId, lastSpeakResult) {
   }
 
   const wordBreakdown = res.words.length > 1
-    ? `<div class="lookup-words">${res.words.map((w) => `<span class="lookup-chip"><b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span>${w.vn ? `<small class="muted">(${esc(w.vn.split('/')[0].trim())})</small>` : ''} <button type="button" class="spk-btn" data-say="${esc(w.word)}" title="Nghe từ ${esc(w.word)}">🔊</button></span>`).join('')}</div>`
+    ? `<div class="lookup-words">${res.words.map((w) => `<span class="lookup-chip"><b class="pick-en-word" data-w="${esc(w.word)}" style="cursor:pointer" title="Bấm xem từ điển chi tiết từ này">${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span>${w.vn ? `<small class="muted">(${esc(w.vn.split('/')[0].trim())})</small>` : ''} <button type="button" class="spk-btn" data-say="${esc(w.word)}" title="Nghe từ ${esc(w.word)}">🔊</button></span>`).join('')}</div>`
     : '';
   const nativeUrl = res.words.length === 1 ? getCachedNativeAudioUrl(res.text) : '';
   const isRec = recordingTargetId === 'lookup-word';
@@ -295,6 +411,7 @@ function renderLookupHtml(query, recordingTargetId, lastSpeakResult) {
       </div>
     </div>
     ${wordBreakdown}
+    ${renderRichDetailsHtml(res)}
     <div data-sres="lookup-word">${lastSpeakResult['lookup-word'] || ''}</div>
   </div>`;
 }
@@ -311,6 +428,7 @@ export function mountIpaStudio(host, initTab = 'ipa') {
   let speakingTurnIdx = -1;
   let activeSound = IPA_DATA.vowels[0];
   let lookupQuery = 'environment';
+  let dictDir = 'auto'; // 'auto' | 'en-vi' | 'vi-en'
   let readerText = READING_PASSAGES[3].text;
   let readerLoop = false;
   let readerShowIpa = true;
@@ -421,19 +539,26 @@ export function mountIpaStudio(host, initTab = 'ipa') {
           </div>
         </div>`;
       const isRecIpa = recordingTargetId === 'ipa-word';
-      const lookupExamples = ['environment', 'pronunciation', 'schedule', 'beautiful', 'How are you today?'];
+      const lookupExamples = ['environment', 'run', 'watch', 'present', 'book', 'môi trường', 'đồng hồ'];
       body = `
         <div class="card lookup-card">
-          <h3>🔍 Gõ từ hoặc câu Tiếng Anh để xem phiên âm IPA, dịch nghĩa & Nghe đọc</h3>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h3 style="margin:0">🔍 Từ điển Anh–Việt ↔ Việt–Anh · IPA · Đa nghĩa theo ngữ cảnh & Nghe đọc</h3>
+            <div class="chips" style="margin:0">
+              <button type="button" class="chip${dictDir === 'auto' ? ' on' : ''}" id="dirAuto">🔄 Tự động (Anh ↔ Việt)</button>
+              <button type="button" class="chip${dictDir === 'en-vi' ? ' on' : ''}" id="dirEnVi">🇬🇧 Anh → Việt</button>
+              <button type="button" class="chip${dictDir === 'vi-en' ? ' on' : ''}" id="dirViEn">🇻🇳 Việt → Anh</button>
+            </div>
+          </div>
           <div class="ans">
-            <input id="ipaLookupInp" value="${esc(lookupQuery)}" placeholder="Gõ từ hoặc câu bất kỳ (vd: environment, pronunciation, schedule, How are you?)..." autocomplete="off" spellcheck="false">
-            <button type="button" class="btn" id="ipaLookupBtn" style="margin:0">🔍 Phiên âm & Dịch</button>
+            <input id="ipaLookupInp" value="${esc(lookupQuery)}" placeholder="Gõ từ/câu Tiếng Anh hoặc Tiếng Việt (vd: run, watch, môi trường, đồng hồ)..." autocomplete="off" spellcheck="false">
+            <button type="button" class="btn" id="ipaLookupBtn" style="margin:0">🔍 Tra từ điển & Nghe</button>
           </div>
           <div class="chips" style="margin-top:8px">
             <span class="muted" style="align-self:center;font-size:13px">Thử nhanh:</span>
             ${lookupExamples.map((w) => `<button type="button" class="chip lk-ex" data-w="${esc(w)}">${esc(w)}</button>`).join('')}
           </div>
-          <div id="ipaLookupRes">${renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult)}</div>
+          <div id="ipaLookupRes">${renderLookupHtml(lookupQuery, dictDir, recordingTargetId, lastSpeakResult)}</div>
         </div>
         <div class="card banner-cta">
           <div style="flex:1;min-width:240px">
@@ -715,13 +840,17 @@ export function mountIpaStudio(host, initTab = 'ipa') {
       const lookupInp = host.querySelector('#ipaLookupInp');
       const lookupResBox = host.querySelector('#ipaLookupRes');
       let nativeTimer = null;
+      const isViQuery = (q) => dictDir === 'vi-en' || (dictDir === 'auto' && looksLikeVietnamese(q));
+      const rerenderLookup = () => {
+        lookupResBox.innerHTML = renderLookupHtml(lookupQuery, dictDir, recordingTargetId, lastSpeakResult);
+        bindLookupRes();
+      };
       const preloadNative = (qText) => {
         const cleanQ = String(qText || '').trim();
-        if (!/^[a-zA-Z]{2,32}(?:[-'][a-zA-Z]{1,12})?$/.test(cleanQ)) return;
+        if (isViQuery(cleanQ) || !/^[a-zA-Z]{2,32}(?:-[a-zA-Z]{1,12})?$/.test(cleanQ)) return;
         fetchNativeWordAudio(cleanQ).then((map) => {
           if (!map || !host.isConnected || lookupQuery.trim().toLowerCase() !== cleanQ.toLowerCase()) return;
-          lookupResBox.innerHTML = renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult);
-          bindLookupRes();
+          rerenderLookup();
         });
       };
       const fetchOnlineVi = async (qText) => {
@@ -733,8 +862,7 @@ export function mountIpaStudio(host, initTab = 'ipa') {
         const tr = await translateEnToViOnline(cleanQ);
         if (!host.isConnected || lookupQuery.trim().toLowerCase() !== cleanQ.toLowerCase()) return;
         if (tr) {
-          lookupResBox.innerHTML = renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult);
-          bindLookupRes();
+          rerenderLookup();
         } else if (trBtn) {
           trBtn.disabled = false;
           trBtn.textContent = '🌐 Thử dịch lại';
@@ -742,33 +870,87 @@ export function mountIpaStudio(host, initTab = 'ipa') {
           viEl.innerHTML += ' <span class="muted">(Chưa tải được dịch online)</span>';
         }
       };
+      const fetchRichEntry = async (qText) => {
+        const cleanQ = String(qText || '').trim();
+        if (!/^[a-zA-Z]{2,32}(?:-[a-zA-Z]{1,12})?$/.test(cleanQ)) return;
+        const btn = lookupResBox.querySelector('#btnLoadRichDict');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang tải từ điển...'; }
+        const entry = await loadDetailedWordEntry(cleanQ);
+        if (!host.isConnected || lookupQuery.trim().toLowerCase() !== cleanQ.toLowerCase()) return;
+        if (entry?.senses?.length) {
+          rerenderLookup();
+        } else if (btn) {
+          btn.disabled = false;
+          btn.textContent = '📚 Thử tải lại từ điển';
+        }
+      };
+      const fetchViToEnOnline = async (qText) => {
+        const cleanQ = String(qText || '').trim();
+        if (!cleanQ) return;
+        const btn = lookupResBox.querySelector('#btnTransViEn');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang dịch sang Tiếng Anh...'; }
+        const tr = await translateViToEnOnline(cleanQ);
+        if (!host.isConnected || lookupQuery.trim().toLowerCase() !== cleanQ.toLowerCase()) return;
+        if (tr) {
+          rerenderLookup();
+        } else if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🌐 Thử dịch lại sang Tiếng Anh';
+        }
+      };
       const bindLookupRes = () => {
         lookupResBox.querySelector('#playNativeWord')?.addEventListener('click', (e) => playNativeWord(e.currentTarget.dataset.w));
-        lookupResBox.querySelector('[data-lk-say]')?.addEventListener('click', (e) => speak(e.currentTarget.dataset.lkSay));
+        lookupResBox.querySelector('[data-lk-say]')?.addEventListener('click', (e) => speak(e.currentTarget.dataset.lkSay, { ttsOnly: true }));
         lookupResBox.querySelector('#micLookupWord')?.addEventListener('click', () => triggerMicCheck('lookup-word', lookupQuery));
         lookupResBox.querySelector('#btnTransOnline')?.addEventListener('click', (e) => fetchOnlineVi(e.currentTarget.dataset.q));
+        lookupResBox.querySelector('#btnLoadRichDict')?.addEventListener('click', (e) => fetchRichEntry(e.currentTarget.dataset.w));
+        lookupResBox.querySelector('#btnTransViEn')?.addEventListener('click', (e) => fetchViToEnOnline(e.currentTarget.dataset.q));
+        lookupResBox.querySelectorAll('.pick-en-word').forEach((el) => {
+          el.addEventListener('click', () => {
+            dictDir = 'en-vi';
+            lookupQuery = el.dataset.w;
+            render();
+            speak(lookupQuery);
+            fetchRichEntry(lookupQuery);
+          });
+        });
       };
       const updateLookupBox = (andSpeak = false) => {
         lookupQuery = lookupInp.value;
-        lookupResBox.innerHTML = renderLookupHtml(lookupQuery, recordingTargetId, lastSpeakResult);
-        bindLookupRes();
+        rerenderLookup();
         if (nativeTimer) clearTimeout(nativeTimer);
         nativeTimer = setTimeout(() => preloadNative(lookupQuery), andSpeak ? 10 : 280);
         if (andSpeak && lookupQuery.trim()) {
-          speak(lookupQuery);
-          const curRes = transcribeText(lookupQuery);
-          if (curRes && !curRes.hasExactPhraseVi && !curRes.onlineVi) fetchOnlineVi(lookupQuery);
+          if (isViQuery(lookupQuery)) {
+            if (!getCachedViToEnTranslation(lookupQuery)) fetchViToEnOnline(lookupQuery);
+          } else {
+            speak(lookupQuery);
+            const curRes = transcribeText(lookupQuery);
+            if (curRes && !curRes.hasExactPhraseVi && !curRes.onlineVi) fetchOnlineVi(lookupQuery);
+            if (curRes?.words?.length === 1 && (!curRes.details || curRes.details.senses.length <= 1)) {
+              fetchRichEntry(curRes.words[0].word);
+            }
+          }
         }
       };
       bindLookupRes();
       preloadNative(lookupQuery);
+      host.querySelector('#dirAuto').onclick = () => { dictDir = 'auto'; render(); };
+      host.querySelector('#dirEnVi').onclick = () => { dictDir = 'en-vi'; render(); };
+      host.querySelector('#dirViEn').onclick = () => { dictDir = 'vi-en'; render(); };
       lookupInp.addEventListener('input', () => updateLookupBox(false));
       lookupInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); updateLookupBox(true); } });
       host.querySelector('#ipaLookupBtn').onclick = () => updateLookupBox(true);
       host.querySelectorAll('.lk-ex').forEach((b) => {
         b.onclick = () => {
-          lookupInp.value = b.dataset.w;
-          updateLookupBox(true);
+          dictDir = 'auto';
+          lookupQuery = b.dataset.w;
+          render();
+          const inpNow = host.querySelector('#ipaLookupInp');
+          if (inpNow) inpNow.value = lookupQuery;
+          const isVi = looksLikeVietnamese(lookupQuery);
+          if (!isVi) speak(lookupQuery);
+          else if (!getCachedViToEnTranslation(lookupQuery)) fetchViToEnOnline(lookupQuery);
         };
       });
 
