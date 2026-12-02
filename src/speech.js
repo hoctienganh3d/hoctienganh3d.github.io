@@ -11,8 +11,11 @@ let seqToken = 0;
 let seqTimer = null;
 let activeRec = null;
 let activeAudio = null;
+let activeUtterance = null;
 const voiceListeners = new Set();
 const nativeAudioCache = new Map();
+const nativeInflight = new Map();
+const failedAudioUrls = new Set();
 
 const MALE_RE = /\b(male|david|mark|guy|andrew|brian|christopher|eric|steffan|davis|tony|jason|ryan|thomas|george|daniel|oliver|arthur|alex|fred|aaron|gordon|liam|connor|william|richard|paul|peter|simon|roger|james|benjamin|lucas|matthew|lee|sean|rishi)\b/i;
 const FEMALE_RE = /\b(female|zira|aria|jenny|ava|emma|michelle|ana|sonia|libby|maisie|hazel|susan|samantha|karen|victoria|kate|moira|tessa|serena|fiona|veena|allison|catherine|claire|natasha|emily|rachel|grace|chloe|olivia|hayley|heera|google us english)\b/i;
@@ -167,72 +170,115 @@ export function stopSpeak() {
     seqTimer = null;
   }
   if (activeAudio) {
-    try { activeAudio.pause(); activeAudio.src = ''; } catch (e) { /* bỏ qua */ }
+    const prev = activeAudio;
     activeAudio = null;
+    prev.onended = null;
+    prev.onerror = null;
+    prev.onabort = null;
+    try {
+      prev.pause();
+      prev.removeAttribute?.('src');
+      prev.src = '';
+    } catch (e) { /* bỏ qua */ }
   }
+  activeUtterance = null;
   if (!speechSupported()) return;
   try { window.speechSynthesis.cancel(); } catch (e) { /* bỏ qua */ }
 }
 
-// Tra file thu âm .mp3 của người bản ngữ thật (từ Free Dictionary API, có cache)
+function probeAudioUrl(url, timeoutMs = 2400) {
+  if (!url || failedAudioUrls.has(url) || typeof Audio === 'undefined') return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    const probe = new Audio();
+    probe.preload = 'metadata';
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      probe.onloadedmetadata = null;
+      probe.oncanplay = null;
+      probe.onerror = null;
+      try { probe.removeAttribute?.('src'); probe.src = ''; } catch (e) { /* bỏ qua */ }
+      if (!ok) failedAudioUrls.add(url);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), timeoutMs);
+    probe.onloadedmetadata = () => done(true);
+    probe.oncanplay = () => done(true);
+    probe.onerror = () => done(false);
+    probe.src = url;
+  });
+}
+
+// Tra file thu âm .mp3 của người bản ngữ thật (Google/Oxford Studio Audio, kiểm chứng phát được mới hiện)
 export async function fetchNativeWordAudio(word) {
   const clean = String(word || '').trim().toLowerCase();
-  if (!/^[a-z]{2,32}(?:[-'][a-z]{1,12})?$/.test(clean)) return null;
+  if (!/^[a-z]{2,32}(?:-[a-z]{1,12})?$/.test(clean)) return null;
   if (nativeAudioCache.has(clean)) return nativeAudioCache.get(clean);
-  if (typeof window === 'undefined' || window.location?.protocol === 'file:') return null;
-  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 2800) : null;
-  try {
-    const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`, { signal: ctrl?.signal });
-    if (!res.ok) {
-      nativeAudioCache.set(clean, null);
-      return null;
-    }
-    const json = await res.json();
+  if (nativeInflight.has(clean)) return nativeInflight.get(clean);
+  if (typeof window === 'undefined' || window.location?.protocol === 'file:' || typeof Audio === 'undefined') return null;
+
+  const task = (async () => {
+    const usUrl = `https://ssl.gstatic.com/dictionary/static/sounds/20200429/${encodeURIComponent(clean)}--_us_1.mp3`;
+    const gbUrl = `https://ssl.gstatic.com/dictionary/static/sounds/20200429/${encodeURIComponent(clean)}--_gb_1.mp3`;
+    const [okUs, okGb] = await Promise.all([probeAudioUrl(usUrl), probeAudioUrl(gbUrl)]);
     const map = {};
-    const entries = Array.isArray(json) ? json : [];
-    for (const ent of entries) {
-      for (const ph of ent?.phonetics || []) {
-        const audio = String(ph?.audio || '').trim();
-        if (!audio) continue;
-        if (/-us\.mp3$/i.test(audio) && !map['en-US']) map['en-US'] = audio;
-        else if (/-uk\.mp3$/i.test(audio) && !map['en-GB']) map['en-GB'] = audio;
-        else if (/-au\.mp3$/i.test(audio) && !map['en-AU']) map['en-AU'] = audio;
-        else if (!map.any) map.any = audio;
-      }
-    }
-    const out = (map['en-US'] || map['en-GB'] || map['en-AU'] || map.any) ? map : null;
+    if (okUs) map['en-US'] = usUrl;
+    if (okGb) map['en-GB'] = gbUrl;
+    const out = (okUs || okGb) ? map : null;
     nativeAudioCache.set(clean, out);
     return out;
-  } catch (e) {
-    return null;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  })().finally(() => nativeInflight.delete(clean));
+
+  nativeInflight.set(clean, task);
+  return task;
 }
 
 export function getCachedNativeAudioUrl(word, accent = currentAccent) {
   const clean = String(word || '').trim().toLowerCase();
   const map = nativeAudioCache.get(clean);
   if (!map) return '';
-  return map[accent] || map['en-US'] || map['en-GB'] || map['en-AU'] || map.any || '';
+  const candidate = map[accent] || map['en-US'] || map['en-GB'] || map['en-AU'] || map.any || '';
+  return candidate && !failedAudioUrls.has(candidate) ? candidate : '';
 }
 
 export function playNativeWord(word, opts = {}) {
+  if (opts.ttsOnly) return speak(word, opts);
   const url = opts.url || getCachedNativeAudioUrl(word, opts.lang || currentAccent);
-  if (!url || typeof Audio === 'undefined') return speak(word, opts);
+  if (!url || failedAudioUrls.has(url) || typeof Audio === 'undefined') {
+    return speak(word, { ...opts, ttsOnly: true });
+  }
   stopSpeak();
+  const token = seqToken;
+  let fellBack = false;
+  let a = null;
+  const fallbackTts = () => {
+    if (fellBack) return;
+    fellBack = true;
+    failedAudioUrls.add(url);
+    if (a) {
+      a.onended = null;
+      a.onerror = null;
+      if (activeAudio === a) activeAudio = null;
+    }
+    if (token !== seqToken) return;
+    speak(word, { ...opts, ttsOnly: true });
+  };
   try {
-    const a = new Audio(url);
+    a = new Audio(url);
     a.playbackRate = opts.rate || currentRate;
     activeAudio = a;
-    a.onended = () => { if (activeAudio === a) activeAudio = null; opts.onEnd?.(); };
-    a.onerror = () => { if (activeAudio === a) activeAudio = null; speak(word, opts); };
+    a.onended = () => {
+      if (activeAudio === a) activeAudio = null;
+      opts.onEnd?.();
+    };
+    a.onerror = fallbackTts;
     const p = a.play();
-    if (p && typeof p.catch === 'function') p.catch(() => speak(word, opts));
+    if (p && typeof p.catch === 'function') p.catch(fallbackTts);
     return true;
   } catch (e) {
-    return speak(word, opts);
+    return fallbackTts(), false;
   }
 }
 
@@ -314,8 +360,14 @@ function speakSingle(cleanText, opts = {}) {
     u.pitch = 1;
   }
 
-  if (typeof opts.onEnd === 'function') u.onend = opts.onEnd;
-  if (typeof opts.onError === 'function') u.onerror = opts.onError;
+  if (typeof opts.onEnd === 'function') u.onend = () => { if (activeUtterance === u) activeUtterance = null; opts.onEnd(); };
+  else u.onend = () => { if (activeUtterance === u) activeUtterance = null; };
+  if (typeof opts.onError === 'function') u.onerror = () => { if (activeUtterance === u) activeUtterance = null; opts.onError(); };
+  else u.onerror = () => { if (activeUtterance === u) activeUtterance = null; };
+  activeUtterance = u;
+  try {
+    if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+  } catch (e) { /* bỏ qua */ }
   window.speechSynthesis.speak(u);
   return true;
 }
